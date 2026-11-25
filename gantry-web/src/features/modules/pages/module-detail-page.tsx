@@ -5,6 +5,7 @@ import {
   RiDeleteBinLine,
   RiFlashlightLine,
   RiPulseLine,
+  RiRefreshLine,
 } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -41,6 +42,8 @@ import {
   useCreateTestCase,
   useDeleteTestCase,
   useModule,
+  useRebuildFeature,
+  useRebuildModule,
   useRecordTestResult,
   useUpdateEndpoint,
   useUpdateFeature,
@@ -53,6 +56,8 @@ export function ModuleDetailPage() {
   const { moduleId = "" } = useParams();
   const module = useModule(moduleId);
   const runs = useRuns({ moduleId });
+  const rebuild = useRebuildModule(module.data?.repoId ?? "");
+  const navigate = useNavigate();
 
   if (module.isPending) return <LoadingBlock rows={6} />;
   if (module.error) return <ErrorBlock error={module.error} />;
@@ -77,6 +82,24 @@ export function ModuleDetailPage() {
             <HealthBadge health={data.health} />
             {data.healthNote && <span>{data.healthNote}</span>}
           </>
+        }
+        actions={
+          <Button
+            variant="outline"
+            disabled={rebuild.isPending}
+            onClick={() =>
+              rebuild.mutate(
+                { id: data.id, actor: ACTOR },
+                {
+                  onSuccess: (run) => navigate(`/runs/${run.id}`),
+                  onError: (error) => toast.error(error.message),
+                },
+              )
+            }
+          >
+            <RiRefreshLine data-icon="inline-start" />
+            Rebuild module
+          </Button>
         }
       />
 
@@ -105,7 +128,8 @@ export function ModuleDetailPage() {
               <EditableFeature
                 key={feature.id}
                 feature={feature}
-                moduleId={data.repoId}
+                moduleId={data.id}
+                repoId={data.repoId}
               />
             ))}
             {data.features.length === 0 && (
@@ -134,7 +158,7 @@ export function ModuleDetailPage() {
                       <EditableEndpointRow
                         key={endpoint.id}
                         endpoint={endpoint}
-                        moduleId={data.repoId}
+                        moduleId={data.id}
                       />
                     ))}
                   </TableBody>
@@ -225,15 +249,19 @@ export function ModuleDetailPage() {
 function EditableFeature({
   feature,
   moduleId,
+  repoId,
 }: {
   feature: Feature;
   moduleId: string;
+  repoId: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(feature.name);
   const [description, setDescription] = useState(feature.description);
   const [stories, setStories] = useState(feature.userStories.join("\n"));
   const update = useUpdateFeature(moduleId);
+  const rebuild = useRebuildFeature(repoId);
+  const navigate = useNavigate();
 
   const save = () =>
     update.mutate(
@@ -293,13 +321,31 @@ function EditableFeature({
         <>
           <div className="flex items-start justify-between gap-3">
             <div className="text-xs font-medium">{feature.name}</div>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => setEditing(true)}
-            >
-              Edit
-            </Button>
+            <div className="flex gap-1">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={rebuild.isPending}
+                onClick={() =>
+                  rebuild.mutate(
+                    { id: feature.id, actor: ACTOR },
+                    {
+                      onSuccess: (run) => navigate(`/runs/${run.id}`),
+                      onError: (error) => toast.error(error.message),
+                    },
+                  )
+                }
+              >
+                Rebuild
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+            </div>
           </div>
           <p className="text-muted-foreground mt-1 text-xs">
             {feature.description}

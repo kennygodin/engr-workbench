@@ -3,6 +3,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { uniqueSlug } from './catalog.slug';
 import { ActivityService } from '../activity';
+import { IndexingService } from '../indexing';
 import type {
   CreateTestCaseDto,
   RecordTestResultDto,
@@ -21,6 +22,7 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly activity: ActivityService,
+    private readonly indexing: IndexingService,
   ) {}
 
   async updateFeature(id: string, dto: UpdateFeatureDto) {
@@ -180,6 +182,38 @@ export class CatalogService {
       after: asJson(result),
     });
     return result;
+  }
+
+  /** Queues a code-backed rebuild of one module (P6). */
+  async rebuildModule(id: string, actor?: string) {
+    const module = await this.prisma.module.findUnique({
+      where: { id },
+      select: { repoId: true, name: true },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+    return this.indexing.startRebuild({
+      repoId: module.repoId,
+      moduleId: id,
+      moduleName: module.name,
+      actor,
+    });
+  }
+
+  /** Queues a code-backed rebuild of one feature inside its module (P6). */
+  async rebuildFeature(id: string, actor?: string) {
+    const feature = await this.prisma.feature.findUnique({
+      where: { id },
+      include: { module: { select: { repoId: true, name: true } } },
+    });
+    if (!feature) throw new NotFoundException('Feature not found');
+    return this.indexing.startRebuild({
+      repoId: feature.module.repoId,
+      moduleId: feature.moduleId,
+      moduleName: feature.module.name,
+      featureId: id,
+      featureName: feature.name,
+      actor,
+    });
   }
 
   listActivity(repoId: string, limit?: number) {

@@ -3,7 +3,7 @@
 export type RepoStatus =
   "pending" | "cloning" | "indexing" | "ready" | "failed";
 export type ModuleHealth = "good" | "warning" | "critical" | "unknown";
-export type RunKind = "index" | "change";
+export type RunKind = "index" | "change" | "rebuild";
 export type RunStatus =
   | "queued"
   | "indexing"
@@ -170,6 +170,7 @@ export type Run = {
   moduleId: string | null;
   kind: RunKind;
   prompt: string | null;
+  scope?: { moduleId?: string; featureId?: string; actor?: string } | null;
   status: RunStatus;
   branch: string | null;
   baseSha: string | null;

@@ -21,6 +21,26 @@ export const INDEX_INSTRUCTIONS = `You are the Gantry indexer. You map a reposit
 Work quickly: list the tree, read manifests, entry points, routers and a few representative files per area. Do not read every file.
 Do not modify anything.`;
 
+export const REBUILD_INSTRUCTIONS = `You are the Gantry indexer performing a scoped rebuild. Read only what is needed for the requested module (or one feature of it). Do not modify anything.
+Return exactly one module in the index output, with the same name as the requested module. Do not include other modules.`;
+
+/** Re-index just one module or feature, leaving the rest of the catalog alone. */
+export function rebuildPrompt(
+  fullName: string,
+  moduleName: string,
+  featureName?: string,
+) {
+  const scope = featureName
+    ? `only the feature "${featureName}" of module "${moduleName}"`
+    : `only module "${moduleName}"`;
+  return `Rebuild the catalog entry for ${scope} in ${fullName} (current directory).
+Read the code that implements this scope and return exactly one module named "${moduleName}" with:
+- summary, paths, features (with user stories), endpoints, testFiles, health and a one-sentence healthNote
+- install/build/test commands detected from manifests (use null when absent)
+${featureName ? `Make the first feature named "${featureName}" the authoritative description of that feature; keep any other features you can confirm.` : ''}
+Do not invent routes or tests that are not in the repository. Do not return other modules.`;
+}
+
 export function indexPrompt(fullName: string) {
   return `Index the repository ${fullName} in the current directory.
 

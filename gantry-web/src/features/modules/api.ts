@@ -4,6 +4,7 @@ import type {
   Endpoint,
   Feature,
   Module,
+  Run,
   TestCase,
   TestResult,
 } from "@/lib/types";
@@ -113,4 +114,30 @@ export function useRecordTestResult(repoId: string, moduleId: string) {
       });
     },
   });
+}
+
+function useRebuild(repoId: string, path: (id: string) => string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, actor }: { id: string; actor?: string }) =>
+      api.post<Run>(path(id), { actor }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["repos", repoId, "runs"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["repos", repoId, "activity"],
+      });
+    },
+  });
+}
+
+/** Rebuild one module from the code, leaving other modules untouched (P6). */
+export function useRebuildModule(repoId: string) {
+  return useRebuild(repoId, (id) => `/modules/${id}/rebuild`);
+}
+
+/** Rebuild one feature from the code (P6). */
+export function useRebuildFeature(repoId: string) {
+  return useRebuild(repoId, (id) => `/features/${id}/rebuild`);
 }

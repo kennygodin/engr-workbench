@@ -20,6 +20,7 @@ enum ModuleHealth {
 enum RunKind {
   index
   change
+  rebuild
 
   @@map("run_kind")
 }
@@ -276,6 +277,8 @@ model Run {
   moduleId       String?   @map("module_id") @db.Uuid
   kind           RunKind
   prompt         String?
+  /// Scope for a rebuild run: { moduleId, featureId? }.
+  scope          Json?
   status         RunStatus @default(queued)
   branch         String?
   worktreePath   String?   @map("worktree_path")

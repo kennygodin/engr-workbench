@@ -11,10 +11,9 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P5 — first-class catalog entities + activity log: done** (see §5/§8). Features,
-   endpoints and test cases/results are real tables with edit APIs and a repo-wide
-   activity log; approvals are logged too. Next milestone (P6): rebuild at a chosen
-   granularity (module/feature), then security scanning. Still open: the 22-row audit
+1. **P6 — scoped rebuild: done** (see §5/§8). A `rebuild` run re-reads the code for one
+   module or one feature, writes a new `ModuleVersion`, and logs the action. Next milestone
+   (P7): security scanning (SAST/secret/dependency checks). Still open: the 22-row audit
    generation on free models (OpenCode free-limit hit during the P1 smoke).
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
@@ -154,9 +153,9 @@ Legend: Done / Partial / Missing.
 No scores, recommendations, assist, or re-run.
 
 ### Frontend assistant
-~55%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
-and test cases are editable, results and an actor/time activity log are shown, plus version
-counts, preview, export/share (P4). Missing: rebuild at any granularity, deploy UI,
+~65%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
+and test cases are editable, module/feature rebuild is one click, results and an actor/time
+activity log are shown, plus version counts, preview, export/share (P4). Missing: deploy UI,
 per-version diff, inline story/criterion editing.
 
 ## 4. Structural blockers
@@ -235,6 +234,22 @@ per-version diff, inline story/criterion editing.
   activity read all returned 200/201; smoke rows removed after the check.
 - Next: P6 granular rebuild (module/feature), then security scanning.
 
+**P6 — scoped rebuild (complete 2026-11-25):**
+- Prisma: `RunKind.rebuild` + `Run.scope` (`{ moduleId, featureId?, actor? }`), migration
+  `20261125234500_add_rebuild_runs`.
+- `POST /modules/:id/rebuild` and `POST /features/:id/rebuild` create a `rebuild` run and
+  enqueue the existing index worker. The worker uses `rebuildPrompt` / `REBUILD_INSTRUCTIONS`,
+  asks for exactly one module, and applies only that module (or one feature) — other
+  modules are never soft-deleted. Every rebuild bumps the module version and writes a
+  `ModuleVersion` plus an activity entry.
+- Web: "Rebuild module" in the module header and "Rebuild" on each feature card; both open
+  the run's live log.
+- Smoke (API :4101): both endpoints returned 201 with the right `kind`/`scope`, and
+  `GET /runs/:id` round-tripped the scope; the temporary runs/feature were removed. The
+  agent-backed worker path itself is unverified because the existing dev worker is on the
+  old code and the OpenCode free-limit is still in effect.
+- Next: P7 security scanning.
+
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
 health green → re-run audit → score up.
@@ -299,6 +314,21 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P6 complete — scoped module/feature rebuild)
+- Committed P5 on `gantry/catalog-activity` as `afa2089` (no PR, no AI attribution).
+- Added `RunKind.rebuild`, `Run.scope`, and migration `20261125234500_add_rebuild_runs`;
+  applied it to the dev DB and regenerated the client.
+- `IndexProcessor.processRebuild` + `applyRebuild`: syncs the clone, runs the scoped index
+  prompt, updates one module/feature, bumps `ModuleVersion`, logs activity; full-repo
+  indexing and soft-delete logic remain untouched.
+- `IndexingService.startRebuild`; `CatalogService.rebuildModule/rebuildFeature`;
+  `ActivityModule` imported into `IndexingWorkerModule` and `IndexingModule` into
+  `CatalogModule`.
+- `REBUILD_INSTRUCTIONS` / `rebuildPrompt` added to `pipeline/prompts.ts`.
+- Web: rebuild hooks + buttons, and fixed the P5 invalidation key (module id, not repo id).
+- API `bun run check` and Web typecheck/build clean. Smoke verified endpoint/queue/scope;
+  worker execution still needs a working free model and the updated worker process.
 
 ### 2026-11-25 (P5 complete — first-class catalog entities + activity log)
 - Worktree `gantry/catalog-activity` (`/Users/apple/Documents/Projects/gantry-catalog-activity`);

@@ -26,6 +26,22 @@ import {
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
+  @Post('modules/:id/rebuild')
+  rebuildModule(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() actor: ActorDto,
+  ) {
+    return this.catalog.rebuildModule(id, actor.actor);
+  }
+
+  @Post('features/:id/rebuild')
+  rebuildFeature(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() actor: ActorDto,
+  ) {
+    return this.catalog.rebuildFeature(id, actor.actor);
+  }
+
   @Patch('features/:id')
   updateFeature(
     @Param('id', ParseUUIDPipe) id: string,
