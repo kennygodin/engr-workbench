@@ -11,10 +11,11 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P4 — preview + share: done** (see §5). Preview environments run a repo command in a
-   change worktree; catalog/audit export (JSON/Markdown) and public read-only share links
-   are wired end-to-end. Next milestone (P5): first-class catalog entities + activity log,
-   then security scanning.
+1. **P5 — first-class catalog entities + activity log: done** (see §5/§8). Features,
+   endpoints and test cases/results are real tables with edit APIs and a repo-wide
+   activity log; approvals are logged too. Next milestone (P6): rebuild at a chosen
+   granularity (module/feature), then security scanning. Still open: the 22-row audit
+   generation on free models (OpenCode free-limit hit during the P1 smoke).
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -153,9 +154,10 @@ Legend: Done / Partial / Missing.
 No scores, recommendations, assist, or re-run.
 
 ### Frontend assistant
-~35%: modules/features/stories/criteria/endpoints/screens are viewable, plus version counts.
-Missing: edit anything, rebuild at any granularity, preview, activity log with actor/time,
-deploy UI, export/share, per-version diff, test cases/results as entities.
+~55%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
+and test cases are editable, results and an actor/time activity log are shown, plus version
+counts, preview, export/share (P4). Missing: rebuild at any granularity, deploy UI,
+per-version diff, inline story/criterion editing.
 
 ## 4. Structural blockers
 
@@ -165,13 +167,15 @@ deploy UI, export/share, per-version diff, test cases/results as entities.
    `kennygodin/youtube-clone` left the previous modules soft-deleted and created new
    active modules at `version 1`; a second re-index added more `module_versions` rows.
    `saveIndex` rewritten in `index.processor.ts` (interactive `$transaction`).
-2. ⏳ **Catalog is JSON blobs — partially fixed.** `Module.userStories`,
-   `Module.acceptanceCriteria` and the `Screen` entity are now first-class (migrations
-   `20261125213800`/`20261125213900`/`20261125214000`); `Module.features` / `Module.endpoints`
-   remain `Json`. Full fix still open: first-class `Feature`, `UserStory`,
-   `AcceptanceCriterion`, `Endpoint`, `TestCase`, `TestResult`.
-3. **No identity or audit log.** No auth, no `approvedBy`, no activity table. For a bank this is
-   the first question. Fix: minimal auth + `AuditLog(actor, action, entity, before, after, at)`.
+2. ✅ **Catalog is JSON blobs — fixed for features/endpoints (P5).** `Feature`, `Endpoint`,
+   `TestCase` and `TestResult` are first-class tables; the indexer writes them and the
+   entity APIs are the edit path. `Module.features` / `Module.endpoints` JSON columns remain
+   as denormalised snapshots for agent prompts and `ModuleVersion` history. Still blobs:
+   `Module.userStories` / `acceptanceCriteria` string arrays.
+3. ✅ **Identity + activity log — done (P5).** `User` + `Run.approvedBy` from P2, plus
+   `ActivityLog(actor, action, entityType, entityId, summary, before, after, at)` covering
+   catalog edits, test results and plan/change approvals. Still auth-lite: no login, so the
+   actor is supplied by the caller (default `user`) and four-eyes enforcement is not wired.
 
 ## 5. Demo plan (highest value first)
 
@@ -215,6 +219,21 @@ deploy UI, export/share, per-version diff, test cases/results as entities.
 - Smoke: preview served HTTP 200 on port 4300 then stopped; export returned the markdown
   catalog; share link returned 4 modules + the latest audit.
 - Follow-ups: first-class catalog entities, activity log, security scanning.
+
+**P5 — first-class catalog + activity log (complete 2026-11-25):**
+- Prisma: `Feature`, `Endpoint`, `TestCase`, `TestResult`, `ActivityLog` + migration
+  `20261125232000_catalog_entities_and_activity`. Module responses expose entities as
+  `features`/`endpoints` (with ids), plus `testCases` with recent results.
+- Indexer writes features/endpoints as rows on every re-index; JSON columns are kept only
+  as snapshots for prompts/version history.
+- Edit APIs: `PATCH /features/:id`, `PATCH /endpoints/:id`, `POST/PATCH/DELETE /test-cases`,
+  `POST /test-cases/:id/results`, `GET /repos/:id/activity`. Every write logs before/after.
+- Plan and change approvals log to the same activity table.
+- Web: module page edits features/endpoints inline, manages test cases and records results,
+  and has an Activity tab; repo page has a repo-wide Activity tab.
+- Smoke (API on :4101, dev DB): feature/endpoint PATCH, test-case create, result record and
+  activity read all returned 200/201; smoke rows removed after the check.
+- Next: P6 granular rebuild (module/feature), then security scanning.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -274,11 +293,29 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Zero tests in Gantry itself — add at least one happy-path test before claiming "auto testing".
+- Only two unit tests in Gantry itself (P5 catalog slugs) — no pipeline/API integration tests
+  yet, so "auto testing" still means the product's per-change verify step, not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P5 complete — first-class catalog entities + activity log)
+- Worktree `gantry/catalog-activity` (`/Users/apple/Documents/Projects/gantry-catalog-activity`);
+  not merged to main and no PR opened.
+- Added `modules/catalog/` (DTOs, service, controller) and `modules/activity/`; wired both
+  into `AppModule`, and `ActivityModule` into `RunsModule` for approval logging.
+- `saveIndex` now recreates `Feature`/`Endpoint` rows alongside the JSON snapshot;
+  `ModulesController` returns them with ids and includes test cases/results.
+- `ActivityService.log` uses `Prisma.JsonNull` for missing before/after values (Prisma 7).
+- Web: `features/activity/api.ts` + `activity-list.tsx`; module page inline edit forms,
+  test-case management and result recording; repo page Activity tab.
+- `prisma migrate deploy` applied to the dev DB; API `bun run check` (now including the first
+  two unit tests, for catalog slugs), Web typecheck and production build all clean.
+- Real smoke on port 4101 verified all new endpoints and the activity trail, then removed
+  the temporary entities/results/activity rows.
+- Decision: JSON columns stay as a compatibility snapshot (prompts + version history);
+  the first-class tables are the edit surface.
 
 ### 2026-11-25 (fix — new-project empty repo)
 - Worker failure on the P3 smoke repo: `gh repo create` leaves an empty repo, so

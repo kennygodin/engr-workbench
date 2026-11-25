@@ -8,18 +8,42 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 
+/** Entity includes used by every module response, so the UI can edit them. */
+const catalogInclude = {
+  screens: { orderBy: { name: 'asc' as const } },
+  featureEntities: { orderBy: { name: 'asc' as const } },
+  endpointEntities: { orderBy: { path: 'asc' as const } },
+  testCases: {
+    orderBy: { name: 'asc' as const },
+    include: { results: { orderBy: { createdAt: 'desc' as const }, take: 5 } },
+  },
+} as const;
+
+/** Present first-class entities under the names the dashboard already uses. */
+function present<
+  T extends { featureEntities: unknown; endpointEntities: unknown },
+>(module: T) {
+  const { featureEntities, endpointEntities, ...rest } = module;
+  return {
+    ...rest,
+    features: featureEntities,
+    endpoints: endpointEntities,
+  };
+}
+
 @ApiTags('modules')
 @Controller()
 export class ModulesController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('repos/:repoId/modules')
-  list(@Param('repoId', ParseUUIDPipe) repoId: string) {
-    return this.prisma.module.findMany({
-      where: { repoId },
+  async list(@Param('repoId', ParseUUIDPipe) repoId: string) {
+    const modules = await this.prisma.module.findMany({
+      where: { repoId, isDeleted: false },
       orderBy: { name: 'asc' },
-      include: { screens: true },
+      include: catalogInclude,
     });
+    return modules.map(present);
   }
 
   @Get('modules/:id')
@@ -27,12 +51,12 @@ export class ModulesController {
     const module = await this.prisma.module.findUnique({
       where: { id },
       include: {
+        ...catalogInclude,
         repo: true,
-        screens: true,
         runs: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });
     if (!module) throw new NotFoundException('Module not found');
-    return module;
+    return present(module);
   }
 }

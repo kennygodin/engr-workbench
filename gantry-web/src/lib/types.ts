@@ -52,11 +52,52 @@ export type Repo = {
 };
 
 export type Feature = {
+  id: string;
+  moduleId: string;
+  slug: string;
   name: string;
   description: string;
   userStories: string[];
+  createdAt: string;
 };
-export type Endpoint = { method: string; path: string; description: string };
+export type Endpoint = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  method: string;
+  path: string;
+  description: string;
+  createdAt: string;
+};
+export type TestResult = {
+  id: string;
+  testCaseId: string;
+  runId: string | null;
+  status: "pass" | "fail" | "skipped" | string;
+  output: string | null;
+  createdAt: string;
+};
+export type TestCase = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  results: TestResult[];
+};
+export type ActivityEntry = {
+  id: string;
+  repoId: string;
+  actor: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+  before: unknown;
+  after: unknown;
+  createdAt: string;
+};
 export type Screen = {
   id: string;
   moduleId: string;
@@ -85,6 +126,7 @@ export type Module = {
   userStories: string[];
   acceptanceCriteria: string[];
   screens?: Screen[];
+  testCases?: TestCase[];
   createdAt: string;
   repo?: Repo;
   runs?: Run[];

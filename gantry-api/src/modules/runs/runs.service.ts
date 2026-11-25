@@ -12,6 +12,7 @@ import {
   QUEUES,
   type RunJob,
 } from '../../infrastructure/queue/queue.constants';
+import { ActivityService } from '../activity';
 import { RunStateService } from '../events';
 import type { CreateChangeRunDto } from './runs.dto';
 
@@ -30,6 +31,7 @@ export class RunsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly state: RunStateService,
+    private readonly activity: ActivityService,
     @InjectQueue(QUEUES.PIPELINE) private readonly pipeline: Queue<RunJob>,
   ) {}
 
@@ -78,7 +80,15 @@ export class RunsService {
   }
 
   async approvePlan(id: string, approvedBy?: string) {
-    await this.expectStatus(id, 'awaiting_plan_approval');
+    const run = await this.expectStatus(id, 'awaiting_plan_approval');
+    await this.activity.log({
+      repoId: run.repoId,
+      actor: approvedBy,
+      action: 'plan.approved',
+      entityType: 'run',
+      entityId: id,
+      summary: `Approved the plan for run ${id.slice(0, 8)}`,
+    });
     await this.state.setStatus(
       id,
       'queued',
@@ -97,7 +107,15 @@ export class RunsService {
   }
 
   async approveChange(id: string, approvedBy?: string) {
-    await this.expectStatus(id, 'awaiting_change_approval');
+    const run = await this.expectStatus(id, 'awaiting_change_approval');
+    await this.activity.log({
+      repoId: run.repoId,
+      actor: approvedBy,
+      action: 'change.approved',
+      entityType: 'run',
+      entityId: id,
+      summary: `Approved the change for run ${id.slice(0, 8)}`,
+    });
     await this.state.setStatus(
       id,
       'queued',

@@ -183,6 +183,39 @@ export class IndexProcessor extends WorkerHost {
           },
         });
 
+        // First-class catalog entities (P5): re-index replaces the indexed
+        // features/endpoints while keeping the JSON snapshot for agent prompts.
+        await tx.feature.deleteMany({ where: { moduleId: saved.id } });
+        const featureSeen = new Set<string>();
+        for (const feature of module.features) {
+          await tx.feature.create({
+            data: {
+              moduleId: saved.id,
+              slug: uniqueSlug(featureSeen, feature.name),
+              name: feature.name,
+              description: feature.description,
+              userStories: feature.userStories,
+            },
+          });
+        }
+
+        await tx.endpoint.deleteMany({ where: { moduleId: saved.id } });
+        const endpointSeen = new Set<string>();
+        for (const endpoint of module.endpoints) {
+          await tx.endpoint.create({
+            data: {
+              moduleId: saved.id,
+              slug: uniqueSlug(
+                endpointSeen,
+                `${endpoint.method} ${endpoint.path}`,
+              ),
+              method: endpoint.method,
+              path: endpoint.path,
+              description: endpoint.description,
+            },
+          });
+        }
+
         await tx.screen.deleteMany({ where: { moduleId: saved.id } });
         const screenSeen = new Set<string>();
         for (const screen of screens ?? []) {
