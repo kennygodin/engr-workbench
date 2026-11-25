@@ -27,6 +27,7 @@ export const gantryConfig = registerAs('gantry', () => {
     agentModelAudit:
       process.env.AGENT_MODEL_AUDIT ?? 'opencode/tidepool-alpha-free',
     opencodeBin: process.env.OPENCODE_BIN ?? 'opencode',
+    slackWebhookUrl: process.env.SLACK_WEBHOOK_URL,
     agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
     agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
     agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),

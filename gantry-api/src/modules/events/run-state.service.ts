@@ -5,6 +5,7 @@ import type {
   StepRole,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { NotificationsService } from '../notifications';
 import { RunEventsService } from './run-events.service';
 
 const STATUS_LABELS: Record<RunStatus, string> = {
@@ -29,6 +30,7 @@ export class RunStateService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: RunEventsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async setStatus(
@@ -45,6 +47,7 @@ export class RunStateService {
       message: STATUS_LABELS[status],
       data: { status },
     });
+    void this.notifications.run(runId, status);
   }
 
   async isCancelled(runId: string) {

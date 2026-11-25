@@ -174,7 +174,8 @@ test cases/results as entities.
 - UI page `/repos/:id/audit`.
 
 **P2 — cheap headline wins**
-- Slack webhook notifications on awaiting-approval / failed / PR-opened.
+- Slack webhook notifications on awaiting-approval / failed / PR-opened. ✅ (`modules/notifications/`,
+  hooked into `RunStateService.setStatus`; enable with `SLACK_WEBHOOK_URL`)
 - Deploy step: per-repo `deployCommand` + environment; run after approval; record result.
 - Bulk repo import via `gh repo list`.
 - Per-repo health check (configurable URL/command).
