@@ -37,17 +37,26 @@ import { Textarea } from "@/components/ui/textarea";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useCreateChangeRun, useRuns } from "@/features/runs/api";
-import type { Endpoint, Feature, Module, TestCase } from "@/lib/types";
+import type {
+  Endpoint,
+  Feature,
+  ListChange,
+  Module,
+  TestCase,
+} from "@/lib/types";
 import {
   useCreateTestCase,
   useDeleteTestCase,
   useModule,
+  useModuleVersions,
   useRebuildFeature,
   useRebuildModule,
   useRecordTestResult,
   useUpdateEndpoint,
   useUpdateFeature,
+  useUpdateModule,
   useUpdateTestCase,
+  useVersionDiff,
 } from "../api";
 
 const ACTOR = "user";
@@ -115,6 +124,8 @@ export function ModuleDetailPage() {
             <TabsTrigger value="screens">
               Screens ({data.screens?.length ?? 0})
             </TabsTrigger>
+            <TabsTrigger value="stories">Stories & criteria</TabsTrigger>
+            <TabsTrigger value="versions">Versions</TabsTrigger>
             <TabsTrigger value="files">Files & tests</TabsTrigger>
             <TabsTrigger value="cases">
               Test cases ({data.testCases?.length ?? 0})
@@ -209,6 +220,14 @@ export function ModuleDetailPage() {
             )}
           </TabsContent>
 
+          <TabsContent value="stories" className="pt-4">
+            <StoriesPanel module={data} />
+          </TabsContent>
+
+          <TabsContent value="versions" className="pt-4">
+            <VersionsPanel module={data} />
+          </TabsContent>
+
           <TabsContent value="files" className="grid gap-4 pt-4 md:grid-cols-2">
             <PathList title="Paths" items={data.paths} />
             <PathList
@@ -243,6 +262,261 @@ export function ModuleDetailPage() {
         <RequestChangeCard module={data} />
       </div>
     </>
+  );
+}
+
+/** Inline editing of the module's own stories and criteria (P8). */
+function StoriesPanel({ module }: { module: Module }) {
+  const update = useUpdateModule(module.repoId, module.id);
+
+  const save = (field: "userStories" | "acceptanceCriteria", items: string[]) =>
+    update.mutate(
+      { [field]: items, actor: ACTOR },
+      {
+        onSuccess: () => toast.success("Saved"),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <EditableList
+        title="User stories"
+        description="One per line. Edits save on blur; changes are logged."
+        items={module.userStories ?? []}
+        pending={update.isPending}
+        onSave={(items) => save("userStories", items)}
+      />
+      <EditableList
+        title="Acceptance criteria"
+        description="What this module must do to be complete."
+        items={module.acceptanceCriteria ?? []}
+        pending={update.isPending}
+        onSave={(items) => save("acceptanceCriteria", items)}
+      />
+    </div>
+  );
+}
+
+function EditableList({
+  title,
+  description,
+  items,
+  pending,
+  onSave,
+}: {
+  title: string;
+  description: string;
+  items: string[];
+  pending: boolean;
+  onSave: (items: string[]) => void;
+}) {
+  const [draft, setDraft] = useState("");
+
+  const add = () => {
+    const value = draft.trim();
+    if (!value) return;
+    onSave([...items, value]);
+    setDraft("");
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-1.5">
+          {items.length === 0 ? (
+            <li className="text-muted-foreground text-xs">None yet</li>
+          ) : (
+            items.map((item, index) => (
+              <li
+                key={`${index}-${item}`}
+                className="flex items-center gap-1.5"
+              >
+                <Input
+                  key={`${index}-${item}`}
+                  className="h-7"
+                  defaultValue={item}
+                  onBlur={(event) => {
+                    const next = event.target.value.trim();
+                    if (next && next !== item) {
+                      const updated = [...items];
+                      updated[index] = next;
+                      onSave(updated);
+                    }
+                  }}
+                />
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`Remove ${item}`}
+                  onClick={() => onSave(items.filter((_, i) => i !== index))}
+                >
+                  <RiDeleteBinLine />
+                </Button>
+              </li>
+            ))
+          )}
+        </ul>
+        <div className="flex gap-2">
+          <Input
+            className="h-7"
+            value={draft}
+            placeholder="Add one, then press Enter"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                add();
+              }
+            }}
+          />
+          <Button size="sm" disabled={pending || !draft.trim()} onClick={add}>
+            Add
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Diff between two indexed snapshots, with no AI/network involved (P8). */
+function VersionsPanel({ module }: { module: Module }) {
+  const versions = useModuleVersions(module.id);
+  const [from, setFrom] = useState<number>();
+  const [to, setTo] = useState<number>();
+  const list = versions.data ?? [];
+  const fromVersion =
+    from ?? (list.length > 1 ? list[list.length - 2].version : undefined);
+  const toVersion =
+    to ?? (list.length ? list[list.length - 1].version : undefined);
+  const diff = useVersionDiff(module.id, fromVersion, toVersion);
+
+  if (versions.isPending) return <LoadingBlock rows={4} />;
+  if (versions.error) return <ErrorBlock error={versions.error} />;
+  if (list.length < 2)
+    return (
+      <EmptyState
+        icon={<RiPulseLine />}
+        title="Only one version recorded"
+        description="Rebuild this module to capture another snapshot, then compare them here."
+      />
+    );
+  if (fromVersion === toVersion)
+    return (
+      <EmptyState
+        icon={<RiRefreshLine />}
+        title="Pick two different versions"
+        description="Choose a different version from the first list to see what changed."
+      />
+    );
+
+  const change = diff.data;
+  const lists: { title: string; change: ListChange }[] = change
+    ? [
+        { title: "User stories", change: change.lists.userStories },
+        {
+          title: "Acceptance criteria",
+          change: change.lists.acceptanceCriteria,
+        },
+        { title: "Features", change: change.lists.features },
+        { title: "Endpoints", change: change.lists.endpoints },
+        { title: "Paths", change: change.lists.paths },
+        { title: "Test files", change: change.lists.testFiles },
+      ]
+    : [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground text-[11px]">Version</span>
+        <select
+          className="border-border bg-background h-7 border px-2 text-[11px]"
+          value={fromVersion}
+          onChange={(event) => setFrom(Number(event.target.value))}
+        >
+          {list.map((version) => (
+            <option key={version.id} value={version.version}>
+              v{version.version}
+            </option>
+          ))}
+        </select>
+        <span className="text-muted-foreground text-[11px]">to</span>
+        <select
+          className="border-border bg-background h-7 border px-2 text-[11px]"
+          value={toVersion}
+          onChange={(event) => setTo(Number(event.target.value))}
+        >
+          {list.map((version) => (
+            <option key={version.id} value={version.version}>
+              v{version.version}
+            </option>
+          ))}
+        </select>
+        {change && (
+          <Badge variant={change.changeCount ? "warning" : "default"}>
+            {change.changeCount} changes
+          </Badge>
+        )}
+        <span className="text-muted-foreground ml-auto text-[11px]">
+          Snapshots are captured on index and rebuild; inline edits stay on the
+          current module.
+        </span>
+      </div>
+
+      {diff.isPending && <LoadingBlock rows={3} />}
+      {diff.error && <ErrorBlock error={diff.error} />}
+
+      {change && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {Object.entries(change.fields).map(([field, value]) => (
+            <div key={field} className="border p-3 text-xs">
+              <div className="mb-1 font-medium capitalize">{field}</div>
+              <div className="text-muted-foreground">
+                {value.before || "—"} <span className="mx-1">→</span>{" "}
+                {value.after || "—"}
+              </div>
+            </div>
+          ))}
+          {lists.map((item) => (
+            <ChangeList
+              key={item.title}
+              title={item.title}
+              change={item.change}
+            />
+          ))}
+          {change.changeCount === 0 && (
+            <EmptyState
+              icon={<RiRefreshLine />}
+              title="No changes between these versions"
+              description="The indexer captured the same catalog in both snapshots."
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChangeList({ title, change }: { title: string; change: ListChange }) {
+  if (!change.added.length && !change.removed.length) return null;
+  return (
+    <div className="border p-3">
+      <div className="mb-2 text-xs font-medium">{title}</div>
+      {change.added.map((item) => (
+        <div key={`a-${item}`} className="text-[11px] text-emerald-600">
+          + {item}
+        </div>
+      ))}
+      {change.removed.map((item) => (
+        <div key={`r-${item}`} className="text-[11px] text-red-600">
+          − {item}
+        </div>
+      ))}
+    </div>
   );
 }
 

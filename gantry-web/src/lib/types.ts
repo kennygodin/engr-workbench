@@ -41,6 +41,9 @@ export type Repo = {
   lastHealthAt: string | null;
   lastHealthStatus: string | null;
   lastHealthOutput: string | null;
+  lastDeployAt: string | null;
+  lastDeployStatus: string | null;
+  lastDeployOutput: string | null;
   previewCommand: string | null;
   previewPort: number | null;
   lastIndexedSha: string | null;
@@ -130,6 +133,43 @@ export type Module = {
   createdAt: string;
   repo?: Repo;
   runs?: Run[];
+};
+
+export type ModuleVersion = {
+  id: string;
+  moduleId: string;
+  version: number;
+  name: string;
+  summary: string;
+  paths: string[];
+  health: ModuleHealth;
+  healthNote: string | null;
+  features: unknown;
+  endpoints: unknown;
+  testFiles: string[];
+  userStories: string[];
+  acceptanceCriteria: string[];
+  createdAt: string;
+};
+
+export type ListChange = { added: string[]; removed: string[] };
+export type FieldChange = { before: string; after: string };
+
+export type VersionDiff = {
+  from: number;
+  to: number;
+  fields: Partial<
+    Record<"name" | "summary" | "health" | "healthNote", FieldChange>
+  >;
+  lists: {
+    userStories: ListChange;
+    acceptanceCriteria: ListChange;
+    paths: ListChange;
+    testFiles: ListChange;
+    features: ListChange;
+    endpoints: ListChange;
+  };
+  changeCount: number;
 };
 
 export type Plan = {

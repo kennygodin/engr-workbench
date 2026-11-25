@@ -1,16 +1,19 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { tail, execOrThrow } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ActivityService } from '../activity';
 import { GithubService } from '../github';
 import { IndexingService } from '../indexing';
 import { WorkspacesService } from '../workspaces';
 import type { CreateProjectDto, UpdateRepoDto } from './repos.dto';
 
 const HEALTH_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
+const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class ReposService {
@@ -19,6 +22,7 @@ export class ReposService {
     private readonly github: GithubService,
     private readonly indexing: IndexingService,
     private readonly workspaces: WorkspacesService,
+    private readonly activity: ActivityService,
   ) {}
 
   list() {
@@ -148,6 +152,47 @@ export class ReposService {
         lastHealthOutput: output.slice(0, 500),
       },
     });
+  }
+
+  /** Runs the configured deploy command in the repo's clone and records the outcome (P8). */
+  async deploy(id: string) {
+    const repo = await this.prisma.repo.findUniqueOrThrow({ where: { id } });
+    const command = repo.deployCommand?.trim();
+    if (!command)
+      throw new BadRequestException(
+        'No deploy command configured for this repo',
+      );
+
+    await this.prisma.repo.update({
+      where: { id },
+      data: { lastDeployAt: new Date(), lastDeployStatus: 'running' },
+    });
+    const result = await this.workspaces.runShell(
+      this.workspaces.repoPath(repo.fullName),
+      command,
+      () => {},
+      DEPLOY_TIMEOUT_MS,
+    );
+    const output = tail((result.stdout + result.stderr).trim(), 2_000);
+    const status = result.code === 0 ? 'ok' : 'failed';
+    const updated = await this.prisma.repo.update({
+      where: { id },
+      data: {
+        lastDeployAt: new Date(),
+        lastDeployStatus: status,
+        lastDeployOutput: output,
+      },
+    });
+    await this.activity.log({
+      repoId: id,
+      actor: 'user',
+      action: 'repo.deployed',
+      entityType: 'repo',
+      entityId: id,
+      summary: `$ ${command.slice(0, 100)} → ${status}`,
+      after: { status, output },
+    });
+    return updated;
   }
 
   async update(id: string, dto: UpdateRepoDto) {

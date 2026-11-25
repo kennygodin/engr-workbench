@@ -14,6 +14,21 @@ export class ActorDto {
   actor?: string;
 }
 
+/** Inline edits to a module's own stories and criteria (P8). */
+export class UpdateModuleDto extends ActorDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  userStories?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  acceptanceCriteria?: string[];
+}
+
 export class UpdateFeatureDto extends ActorDto {
   @IsString()
   @MaxLength(300)

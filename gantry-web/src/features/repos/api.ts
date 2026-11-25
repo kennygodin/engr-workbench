@@ -98,6 +98,19 @@ export function useUpdateRunConfig(id: string) {
   });
 }
 
+/** Runs the repo's deployCommand and refreshes the recorded result (P8). */
+export function useDeployRepo(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<Repo>(`/repos/${id}/deploy`),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+      void client.invalidateQueries({ queryKey: ["repos"] });
+      void client.invalidateQueries({ queryKey: ["repos", id, "activity"] });
+    },
+  });
+}
+
 /** Creates a public read-only link to this repo's catalog (P4). */
 export function useShareRepo(id: string) {
   return useMutation({

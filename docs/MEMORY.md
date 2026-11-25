@@ -11,11 +11,10 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P7 — static security scanning: done** (see §5/§8). Deterministic secret/SAST/dependency/
-   config scan on a repo clone, with findings, severity, "Assist to implement" via the change
-   pipeline, and activity logging. Next milestone (P8): deploy UI + per-version diff + inline
-   story/criterion editing. Still open: the 22-row audit generation on free models (OpenCode
-   free-limit hit during the P1 smoke).
+1. **P8 — deploy UI + version diff + inline editing: done** (see §5/§8). Manual deploy button,
+   per-version snapshot diff, and inline editing of module stories/acceptance criteria. Next
+   milestone (P9): finish the 22-row audit scorecard on free models (OpenCode free-limit hit
+   during the P1 smoke), then human roles/four-eyes approvals.
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -110,7 +109,7 @@ Legend: Done / Partial / Missing.
 | 1 | Upload all repos | Partial | One-by-one connect; no org-wide/bulk import |
 | 2 | Auto testing | Partial | Tests run only during a change; no scheduled full-suite run |
 | 3 | Auto resolving | Partial | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix |
-| 4 | Auto deployment | Partial | `deployCommand` runs after PR open; no rollout/rollback |
+| 4 | Auto deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8); no rollout/rollback |
 | 5 | AI maker/checker | Done | Real separation |
 | 6 | Human maker/checker | Partial | Approval gates, but one person, no roles/four-eyes, no `approvedBy` |
 | 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes |
@@ -128,9 +127,9 @@ Legend: Done / Partial / Missing.
 | 5 | Human accept/reject/modify | Partial | Approve/revise/cancel; no inline edit of plan/diff |
 | 6 | View functions modular | Partial | Modules/features/stories/criteria/screens yes; still JSON blobs for features |
 | 7 | Update current function | Partial | Via prompt only, not structured editor |
-| 8 | Maintain versioning | Missing | Re-index deletes all modules; history destroyed |
+| 8 | Maintain versioning | Done | `ModuleVersion` snapshots + read-only version diff (P8) |
 | 9 | Test run update | Done | Verify step |
-| 10 | Deployment | Partial | Post-PR `deployCommand` + recorded result |
+| 10 | Deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8); no rollout/rollback |
 | 11 | Live | Partial | Preview environment per change run |
 | 12 | Maker/checker | Done (AI) / Partial (human) | — |
 | 13 | Security | Partial | Static scan + assist implemented (P7); runtime checks still missing |
@@ -147,18 +146,19 @@ Legend: Done / Partial / Missing.
 | 7 | Detailed requirements | Missing |
 | 8–10 | Build / test / integrate | Partial |
 | 11 | Preview + security checks | Partial (preview + static scan done; no scan gate in CI yet) |
-| 12 | Deployment | Partial |
+| 12 | Deployment | Partial (post-PR + manual; no rollout/rollback) |
 
 ### 22-row audit dashboard
 **0% as a feature.** Only three underlying data points exist (endpoints, test files, health).
 No scores, recommendations, assist, or re-run.
 
 ### Frontend assistant
-~75%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
-and test cases are editable, module/feature rebuild is one click, results and an actor/time
-activity log are shown, plus version counts, preview, export/share (P4) and a security scan
-page with severity filters and assist (P7). Missing: deploy UI, per-version diff, inline
-story/criterion editing.
+~85%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints,
+module stories/criteria and test cases are editable, module/feature rebuild is one click,
+results and an actor/time activity log are shown, plus version counts and a version diff (P8),
+preview, export/share (P4), a security scan page with severity filters and assist (P7), and
+a manual Deploy tab with status/output (P8). Missing: the 22-row audit scorecard, runtime
+security checks, rollout/rollback.
 
 ## 4. Structural blockers
 
@@ -272,7 +272,26 @@ story/criterion editing.
   pending → scanning → completed in ~6s with 1 correct low finding (missing `.gitignore`);
   assist returned 201 and the activity row was written. All smoke rows removed afterwards.
 - Decision: scanning stays deterministic; AI is only used *after* a scan, via the existing
-  change pipeline, to implement a fix. Next: P8 deploy UI + per-version diff + inline editing.
+  change pipeline, to implement a fix.
+
+**P8 — deploy UI, version diff and inline editing (complete 2026-11-25):**
+- `POST /repos/:id/deploy` runs the repo's `deployCommand` in the clone (10-min timeout),
+  records `lastDeployAt` / `lastDeployStatus` / `lastDeployOutput` and logs `repo.deployed`.
+  The Deploy tab on the repo page shows the command, environment, last status/output and a
+  "Deploy now" button. The post-PR deploy step from P2 remains unchanged.
+- `GET /modules/:id/versions` lists index/rebuild snapshots; `GET /modules/:id/versions/diff?from=&to=`
+  returns a deterministic diff of scalars (name/summary/health/note) and list fields (stories,
+  criteria, features, endpoints, paths, test files). Web: Versions tab with two version
+  pickers, added/removed lines and a change count. Snapshots stay faithful to what the indexer
+  captured; inline edits affect only the current module.
+- `PATCH /modules/:id` edits `userStories` / `acceptanceCriteria` in place, logs `module.updated`
+  with before/after, and syncs nothing else. Web: Stories & criteria tab with add, inline
+  edit-on-blur and remove per item.
+- Smoke (API :4101): deploy of a harmless `printf` command returned `ok` with captured output;
+  versions list/diff of a synthetic v2 returned 12 changes; module PATCH persisted and logged;
+  all synthetic rows and activity were removed afterwards.
+- Next: P9 — finish the 22-row audit scorecard on free models; then human roles/four-eyes
+  approvals and rollout/rollback.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -332,13 +351,25 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Eight unit tests in Gantry itself (P5 catalog slugs, P7 security rules) — no pipeline/API
-  integration tests yet, so "auto testing" still means the product's per-change verify step,
-  not Gantry's CI.
+- Thirteen unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff) — no
+  pipeline/API integration tests yet, so "auto testing" still means the product's per-change
+  verify step, not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P8 complete — deploy UI, version diff, inline editing)
+- P5–P7 landed on `main` via PR #1 (merge commit `52bacbf`); P8 continues on a fresh branch
+  `gantry/deploy-history-edits`.
+- API: `POST /repos/:id/deploy` (`ReposService.deploy` + `ActivityModule` import);
+  `PATCH /modules/:id`, `GET /modules/:id/versions` and `.../versions/diff` in the catalog
+  controller/service. Added pure `version-diff.ts` with five unit tests.
+- Web: `Repo` deploy result fields and `useDeployRepo`; `useModuleVersions`, `useVersionDiff`,
+  `useUpdateModule`; Deploy tab on the repo page; Stories & criteria and Versions tabs on the
+  module page.
+- API `bun run check` (13 tests) and web typecheck/build clean; live smoke of all three flows
+  on port 4101, with all temporary data removed.
 
 ### 2026-11-25 (P7 complete — static security scanning)
 - Committed P6 on `gantry/catalog-activity` as `4fdfebb` (no PR, no AI attribution).

@@ -9,8 +9,10 @@ import type {
   RecordTestResultDto,
   UpdateEndpointDto,
   UpdateFeatureDto,
+  UpdateModuleDto,
   UpdateTestCaseDto,
 } from './catalog.dto';
+import { diffVersions } from './version-diff';
 
 /**
  * Edits the catalog at entity granularity. Each write updates the
@@ -24,6 +26,72 @@ export class CatalogService {
     private readonly activity: ActivityService,
     private readonly indexing: IndexingService,
   ) {}
+
+  /** Inline edit of the module's user stories / acceptance criteria (P8). */
+  async updateModule(id: string, dto: UpdateModuleDto) {
+    const module = await this.prisma.module.findUnique({
+      where: { id },
+      select: {
+        repoId: true,
+        name: true,
+        userStories: true,
+        acceptanceCriteria: true,
+      },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+
+    const data: Prisma.ModuleUpdateInput = {};
+    if (dto.userStories !== undefined) data.userStories = dto.userStories;
+    if (dto.acceptanceCriteria !== undefined)
+      data.acceptanceCriteria = dto.acceptanceCriteria;
+    const updated = await this.prisma.module.update({ where: { id }, data });
+
+    const touched = [
+      dto.userStories !== undefined && 'user stories',
+      dto.acceptanceCriteria !== undefined && 'acceptance criteria',
+    ].filter(Boolean);
+    await this.activity.log({
+      repoId: module.repoId,
+      actor: dto.actor,
+      action: 'module.updated',
+      entityType: 'module',
+      entityId: id,
+      summary: `Updated ${touched.join(' and ') || 'module'} for "${module.name}"`,
+      before: asJson({
+        userStories: module.userStories,
+        acceptanceCriteria: module.acceptanceCriteria,
+      }),
+      after: asJson({
+        userStories: updated.userStories,
+        acceptanceCriteria: updated.acceptanceCriteria,
+      }),
+    });
+    return updated;
+  }
+
+  /** Indexed snapshots for a module, oldest first (P8). */
+  async listVersions(moduleId: string) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      select: { versions: { orderBy: { version: 'asc' } } },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+    return module.versions;
+  }
+
+  /** Read-only diff between two indexed versions of a module (P8). */
+  async diffVersions(moduleId: string, from: number, to: number) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      select: { versions: { where: { version: { in: [from, to] } } } },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+    const before = module.versions.find((version) => version.version === from);
+    const after = module.versions.find((version) => version.version === to);
+    if (!before || !after)
+      throw new NotFoundException('One or both versions not found');
+    return diffVersions(before, after);
+  }
 
   async updateFeature(id: string, dto: UpdateFeatureDto) {
     const feature = await this.prisma.feature.findUnique({
