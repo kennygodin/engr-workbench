@@ -249,6 +249,15 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 
 ## 8. Progress log
 
+### 2026-11-25 (P2 — Slack webhooks, first cheap win)
+- New `modules/notifications/`: `NotificationsService` — Slack POST via `fetch` on
+  `awaiting_plan_approval`, `awaiting_change_approval`, `failed`, `pr_opened`; no-op without
+  `SLACK_WEBHOOK_URL`; logs failures instead of throwing.
+- Hooked into `RunStateService.setStatus` (the central status hook); `EventsModule` (global)
+  imports `NotificationsModule`; `SLACK_WEBHOOK_URL` added to `gantry.config.ts`,
+  `env.validation.ts` and `.env.example`.
+- `format`/`lint`/`typecheck` clean in `gantry-api`.
+
 ### 2026-11-25
 - Audited the existing codebase against the MD's brief.
 - Initialised git and pushed `main` to `github.com/kennygodin/engr-workbench`
