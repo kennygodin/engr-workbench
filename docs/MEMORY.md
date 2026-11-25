@@ -175,7 +175,10 @@ For the demo keep `AGENT_MODEL=claude-opus-5-5`.
 
 ### 2026-11-25
 - Audited the existing codebase against the MD's brief.
-- Initialised git, pushed to `github.com/kennygodin/engr-workbench`.
+- Initialised git and pushed `main` to `github.com/kennygodin/engr-workbench`
+  (commit `cf184c6`, 141 files; no `.env`, `node_modules` or `dist` committed).
+- Commit author/committer is the human only — no AI attribution.
 - Added `AGENTS.md` (conventions, no AI attribution) and this memory file.
-- Decision: free-only tooling; Gantry runtime uses the existing Claude Pro login.
+- Decision: free-only tooling; Gantry runtime uses the existing Claude Pro login
+  (`billingType: stripe_subscription`, `ANTHROPIC_API_KEY` stays empty).
 - Next: P1 Audit & Readiness Dashboard.
