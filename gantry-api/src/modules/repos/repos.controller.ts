@@ -8,7 +8,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { ConnectRepoDto, UpdateRepoDto } from './repos.dto';
+import { ConnectRepoDto, CreateProjectDto, UpdateRepoDto } from './repos.dto';
 import { ReposService } from './repos.service';
 
 @ApiTags('repos')
@@ -39,6 +39,11 @@ export class ReposController {
   @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRepoDto) {
     return this.repos.update(id, dto);
+  }
+
+  @Post('new')
+  createNewProject(@Body() dto: CreateProjectDto) {
+    return this.repos.createNewProject(dto);
   }
 
   @Post(':id/index')

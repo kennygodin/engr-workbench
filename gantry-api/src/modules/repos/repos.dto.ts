@@ -6,6 +6,21 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+/** Create a new GitHub repo and connect it (new-project workflow). */
+export class CreateProjectDto {
+  @IsString()
+  @Matches(/^[\w.-]+\/[\w.-]+$/, {
+    message: 'name must look like owner/name',
+  })
+  @MaxLength(100)
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+}
+
 export class ConnectRepoDto {
   /** owner/name, e.g. wayabank/kyc-service */
   @IsString()

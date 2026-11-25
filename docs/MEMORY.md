@@ -265,7 +265,13 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 
 ## 8. Progress log
 
-### 2026-11-25 (P3 — versioning: destructives indexing fix)
+### 2026-11-25 (P3 — new-project workflow: repo creation)
+- `CreateProjectDto` (`POST /repos/new`) + `ReposService.createNewProject`:
+  `gh repo create <name> --private [-d description]` → upserts the repo →
+  `indexing.start`. Smoke: HTTP 201; `{ repo: { status: "pending" }, run: { kind: "index",
+  status: "queued" } }`; smoke repo deleted from GitHub after the check.
+
+### 2026-11-25 (P3 — versioning: destructive indexing fix)
 - Prisma: `Module.version` + `Module.isDeleted`; new `ModuleVersion` model
   (`module_versions`, unique on [moduleId, version]).
 - `index.processor.saveIndex`: upserts modules by `(repoId, slug)`, sets

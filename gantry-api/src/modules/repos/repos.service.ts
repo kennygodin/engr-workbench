@@ -3,12 +3,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { tail } from '../../common/utils/exec';
+import { tail, execOrThrow } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { GithubService } from '../github';
 import { IndexingService } from '../indexing';
 import { WorkspacesService } from '../workspaces';
-import type { UpdateRepoDto } from './repos.dto';
+import type { CreateProjectDto, UpdateRepoDto } from './repos.dto';
 
 const HEALTH_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -55,6 +55,26 @@ export class ReposService {
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run };
+  }
+
+  /** New project: creates the repo on GitHub, connects it, and starts indexing. */
+  async createNewProject(dto: CreateProjectDto) {
+    const args = ['repo', 'create', dto.name, '--private'];
+    if (dto.description) args.push('-d', dto.description);
+    const output = await execOrThrow('gh', args);
+    const remote = await this.github.viewRepo(dto.name);
+    const repo = await this.prisma.repo.upsert({
+      where: { fullName: remote.fullName },
+      create: {
+        fullName: remote.fullName,
+        url: remote.url,
+        defaultBranch: remote.defaultBranch,
+        language: remote.language,
+      },
+      update: { url: remote.url, defaultBranch: remote.defaultBranch },
+    });
+    const run = await this.indexing.start(repo.id);
+    return { repo, run, created: output.trim() };
   }
 
   /** Bulk import: connects every repo from `gh repo list` that isn't in Gantry yet. */
