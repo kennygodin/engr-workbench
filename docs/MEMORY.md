@@ -360,8 +360,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ## 8. Progress log
 
 ### 2026-11-25 (P8 complete — deploy UI, version diff, inline editing)
-- P5–P7 landed on `main` via PR #1 (merge commit `52bacbf`); P8 continues on a fresh branch
-  `gantry/deploy-history-edits`.
+- P5–P7 landed on `main` via PR #1 (merge commit `52bacbf`); P8 landed via PR #2 from
+  `gantry/deploy-history-edits` (commit `dadf609`).
 - API: `POST /repos/:id/deploy` (`ReposService.deploy` + `ActivityModule` import);
   `PATCH /modules/:id`, `GET /modules/:id/versions` and `.../versions/diff` in the catalog
   controller/service. Added pure `version-diff.ts` with five unit tests.
