@@ -27,3 +27,11 @@ export class RevisePlanDto {
   @MaxLength(4000)
   feedback: string;
 }
+
+/** Approver's user id on approve endpoints (auth-lite). */
+export class ApproveDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  approvedBy?: string;
+}

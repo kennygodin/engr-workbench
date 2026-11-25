@@ -77,9 +77,13 @@ export class RunsService {
     return run;
   }
 
-  async approvePlan(id: string) {
+  async approvePlan(id: string, approvedBy?: string) {
     await this.expectStatus(id, 'awaiting_plan_approval');
-    await this.state.setStatus(id, 'queued');
+    await this.state.setStatus(
+      id,
+      'queued',
+      approvedBy ? { approver: { connect: { id: approvedBy } } } : {},
+    );
     await this.enqueue(id, PIPELINE_JOBS.EXECUTE);
     return this.get(id);
   }
@@ -92,9 +96,13 @@ export class RunsService {
     return this.get(id);
   }
 
-  async approveChange(id: string) {
+  async approveChange(id: string, approvedBy?: string) {
     await this.expectStatus(id, 'awaiting_change_approval');
-    await this.state.setStatus(id, 'queued');
+    await this.state.setStatus(
+      id,
+      'queued',
+      approvedBy ? { approver: { connect: { id: approvedBy } } } : {},
+    );
     await this.enqueue(id, PIPELINE_JOBS.OPEN_PR);
     return this.get(id);
   }

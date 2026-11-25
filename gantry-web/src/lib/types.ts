@@ -122,6 +122,8 @@ export type Run = {
   verifyOutput: string | null;
   attempt: number;
   prUrl: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
   costUsd: string;
   error: string | null;
   createdAt: string;

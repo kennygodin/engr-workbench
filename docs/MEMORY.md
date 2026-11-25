@@ -11,7 +11,11 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **Build P2 — cheap headline wins** (see §5).
+1. **P3 — new-project workflow + versioning** (see §5 deferred). First re-index one repo
+   end-to-end on the OpenCode driver; pre-index a real repo the night before.
+
+**P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
+import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
 
 **P1 (Audit & Readiness Dashboard) done:** audit models + migration, audit engine (read-only
 `audit` role, `AuditReport`/`AuditItem`), `GET/POST /api/v1/repos/:id/audit` +
@@ -185,7 +189,10 @@ test cases/results as entities.
 - Per-repo health check (configurable URL/command). ✅ (`Repo.healthCheckUrl`/`healthCheckCommand`
   + `lastHealthAt`/`lastHealthStatus`/`lastHealthOutput`; `ReposService.checkHealth` →
   `POST /api/v1/repos/:id/health`; smoke: URL check returned `ok`, `HTTP 200`)
-- Auth-lite: user identity + role, `approvedBy`, approver ≠ maker.
+- Auth-lite: user identity + role, `approvedBy`, approver ≠ maker. ✅ (`User` model +
+  `Run.approvedBy`/`approvedAt` + migration `20261125213600`; approve endpoints take an
+  optional approver id and record it. Note: four-eyes enforcement (maker must differ from
+  approver) still needs the maker identity — future work.)
 - `git init` + first commit (done 2026-11-25).
 
 **Deferred:** new-project workflow, screen-level modeling, full versioning, preview
@@ -254,6 +261,14 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P2 — auth-lite, fifth cheap win)
+- `User` model (id, name, role, createdAt) + migration `20261125213600_add_users_and_run_approvals`;
+  `Run.approvedBy`/`Run.approvedAt` + `Run.approver` relation.
+- `ApproveDto` on the approve endpoints (`POST /runs/:id/plan/approve`, `POST /runs/:id/change/approve`):
+  optional `approvedBy` (user id); `RunsService.approvePlan/approveChange` connect it via the
+  `approver` relation. Web `Run` type updated.
+- `format`/`lint`/`typecheck` clean (API + Web).
 
 ### 2026-11-25 (P2 — per-repo health check, fourth cheap win)
 - `Repo` gains `healthCheckUrl`, `healthCheckCommand`, `lastHealthAt`, `lastHealthStatus`,

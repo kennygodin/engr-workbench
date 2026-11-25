@@ -12,7 +12,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { interval, map, merge, type Observable } from 'rxjs';
 import { RunEventsService, RunEventsStream } from '../events';
-import { CreateChangeRunDto, RevisePlanDto } from './runs.dto';
+import { CreateChangeRunDto, RevisePlanDto, ApproveDto } from './runs.dto';
 import { RunsService } from './runs.service';
 
 @ApiTags('runs')
@@ -70,8 +70,8 @@ export class RunsController {
   }
 
   @Post(':id/plan/approve')
-  approvePlan(@Param('id', ParseUUIDPipe) id: string) {
-    return this.runs.approvePlan(id);
+  approvePlan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) {
+    return this.runs.approvePlan(id, dto.approvedBy);
   }
 
   @Post(':id/plan/revise')
@@ -83,8 +83,11 @@ export class RunsController {
   }
 
   @Post(':id/change/approve')
-  approveChange(@Param('id', ParseUUIDPipe) id: string) {
-    return this.runs.approveChange(id);
+  approveChange(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApproveDto,
+  ) {
+    return this.runs.approveChange(id, dto.approvedBy);
   }
 
   @Post(':id/cancel')

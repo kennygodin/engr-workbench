@@ -145,6 +145,9 @@ model Run {
   verifyOutput   String?   @map("verify_output")
   attempt        Int       @default(0)
   prUrl          String?   @map("pr_url")
+  /// Approver of the plan / of the change (auth-lite identity; docs/MEMORY.md §5 P2).
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
   costUsd        Decimal   @default(0) @map("cost_usd") @db.Decimal(10, 4)
   error          String?
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -154,9 +157,22 @@ model Run {
   module Module?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
   steps  RunStep[]
   events RunEvent[]
+  approver User?     @relation(fields: [approvedBy], references: [id], onDelete: SetNull)
 
   @@index([repoId, createdAt])
   @@map("runs")
+}
+
+/// A user identity (auth-lite; see docs/MEMORY.md §5 P2).
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  role      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  runs Run[]
+
+  @@map("users")
 }
 
 model RunStep {
