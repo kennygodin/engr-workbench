@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useModules } from "@/features/modules/api";
+import { AuditPage } from "@/features/audit/pages/audit-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
 import { shortSha, timeAgo } from "@/lib/format";
@@ -140,6 +141,7 @@ export function RepoDetailPage() {
               Modules {modules.data ? `(${modules.data.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
+            <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="config">Run config</TabsTrigger>
           </TabsList>
 
@@ -220,6 +222,10 @@ export function RepoDetailPage() {
             ) : (
               <EmptyState icon={<RiRefreshLine />} title="No runs yet" />
             )}
+          </TabsContent>
+
+          <TabsContent value="audit" className="pt-4">
+            <AuditPage />
           </TabsContent>
 
           <TabsContent value="config" className="pt-4">

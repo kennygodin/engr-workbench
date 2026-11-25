@@ -10,6 +10,7 @@ import { EventsModule } from './modules/events';
 import { GithubModule } from './modules/github';
 import { HealthModule } from './modules/health/health.module';
 import { IndexingModule } from './modules/indexing';
+import { AuditModule } from './modules/audit';
 import { ReposModule } from './modules/repos';
 import { RunsModule } from './modules/runs';
 
@@ -29,6 +30,7 @@ import { RunsModule } from './modules/runs';
     GithubModule,
     ReposModule,
     IndexingModule,
+    AuditModule,
     RunsModule,
   ],
   providers: [

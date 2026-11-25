@@ -7,8 +7,9 @@ import { RedisModule } from './infrastructure/redis/redis.module';
 import { EventsModule } from './modules/events';
 import { IndexingWorkerModule } from './modules/indexing';
 import { PipelineWorkerModule } from './modules/pipeline';
+import { AuditWorkerModule } from './modules/audit';
 
-/** Worker process (no HTTP): indexing and the change pipeline. */
+/** Worker process (no HTTP): indexing, the change pipeline, and audits. */
 @Module({
   imports: [
     RootConfigModule,
@@ -19,6 +20,7 @@ import { PipelineWorkerModule } from './modules/pipeline';
     EventsModule,
     IndexingWorkerModule,
     PipelineWorkerModule,
+    AuditWorkerModule,
   ],
 })
 export class WorkerModule {}

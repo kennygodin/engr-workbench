@@ -11,8 +11,11 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **Build P1 — Audit & Readiness Dashboard** (see §5).
-2. **Build P2 — cheap headline wins** (see §5).
+1. **Build P2 — cheap headline wins** (see §5).
+
+**P1 (Audit & Readiness Dashboard) done:** audit models + migration, audit engine (read-only
+`audit` role, `AuditReport`/`AuditItem`), `GET/POST /api/v1/repos/:id/audit` +
+`POST /api/v1/repos/:id/audit/assist`, `/repos/:id/audit` page with Assist + Re-run actions.
 
 **Adapter implementation checklist:**
 
@@ -273,3 +276,28 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Smoke-tested the adapter end-to-end (temp script, since deleted): maker role ran and
   streamed text; plan role produced `planSchema`-valid structured output.
 - Worktree: `gantry/opencode-adapter` (/Users/apple/Documents/Projects/gantry-opencode-adapter).
+
+### 2026-11-25 (P1 — Audit & Readiness Dashboard)
+- **P1 done.** Prisma: `AuditReport` + `AuditItem` models + migration
+  `prisma/migrations/20261125212500_add_audit_reports_and_items/` (client regenerated).
+- Backend: new `modules/audit/` — `audit.service.ts` (`start`, `latest`, `assist`,
+  `runReport`), `audit.processor.ts` (`@Processor(QUEUES.AUDIT, concurrency 1)`),
+  `audit.controller.ts` (`GET /repos/:id/audit`, `POST /repos/:id/audit`,
+  `POST /repos/:id/audit/assist`), `audit.prompts.ts` (22 readiness checks, `auditSchema`).
+- Roles/config: added `audit` to `AgentRole` + `ROLE_TOOLS` + `OPENCODE_AGENTS` (plan) +
+  `roleSchema` + `modelFor` + `agentModelAudit` (`AGENT_MODEL_AUDIT` default
+  `opencode/tidepool-alpha-free`); `AuditModule` (API) + `AuditWorkerModule` wired into
+  `app.module.ts`/`worker.module.ts`; `QUEUES.AUDIT` registered in `QueueModule`.
+- Web: `features/audit/api.ts` (`useAudits` 5s poll, `useStartAudit`, `useAssistAudit`),
+  `features/audit/pages/audit-page.tsx` (Item / Status / Score / Comments / Action table with
+  "Assist to implement" → navigates to the change run, "Re-run after implementation" →
+  new audit), route `/repos/:repoId/audit`, and an "Audit" tab on `repo-detail-page.tsx`.
+- `RunsModule` now exports `RunsService` (needed by `AuditService`).
+- Smoke test (real infra, worker + API on :4100/:5452, gh auth OK): migration applied, worker
+  and API booted ("Gantry worker started"), `GET /api/v1/repos` works. `POST
+  /repos/c6a0ae1a…/audit` returned the report (`id: c28f2be1…`); `GET
+  /repos/:id/audit` returns it with `items: []` while the worker runs.
+  **Limitation:** the audit job runs via `opencode run --model opencode/tidepool-alpha-free`
+  (retried as `opencode/deepseek-v4.1-flash-free`) but OpenCode's account free-limit was hit
+  (`provider.free-limit`, 429, retryAfterMs ≈ 51 min). Flow up to the provider call is
+  verified; full item generation still needs a working model (see fallback ladder, §6).

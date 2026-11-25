@@ -4,6 +4,7 @@ import type { DefaultJobOptions } from 'bullmq';
 export const QUEUES = {
   INDEX: 'index',
   PIPELINE: 'pipeline',
+  AUDIT: 'audit',
 } as const;
 
 export const PIPELINE_JOBS = {
@@ -13,6 +14,7 @@ export const PIPELINE_JOBS = {
 } as const;
 
 export type RunJob = { runId: string };
+export type AuditJob = { reportId: string };
 
 /**
  * Agent jobs are expensive and not safe to replay blindly, so they run once.

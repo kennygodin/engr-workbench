@@ -142,3 +142,21 @@ export type GithubRepo = {
   updatedAt: string;
   url: string;
 };
+
+export type AuditItem = {
+  id: string;
+  index: number;
+  title: string;
+  status: ModuleHealth;
+  score: number;
+  recommendation: string;
+  evidence: string;
+  createdAt: string;
+};
+
+export type AuditReport = {
+  id: string;
+  repoId: string;
+  createdAt: string;
+  items: AuditItem[];
+};

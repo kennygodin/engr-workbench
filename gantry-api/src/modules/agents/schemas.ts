@@ -82,6 +82,29 @@ export const checkerSchema = z.object({
 });
 export type CheckerOutput = z.infer<typeof checkerSchema>;
 
+const auditItemSchema = z.object({
+  title: z.string().describe('The readiness check this row audits'),
+  status: z
+    .enum(['good', 'warning', 'critical', 'unknown'])
+    .describe('How ready the repo is for this check'),
+  score: z
+    .number()
+    .int()
+    .min(0)
+    .max(100)
+    .describe('Readiness score for the check, 0 to 100'),
+  evidence: z.string().describe('What the audit looked at to make this call'),
+  recommendation: z
+    .string()
+    .describe('What would improve it, or an empty string when it is good'),
+});
+
+/** Output of the audit engine: one row per readiness check. */
+export const auditSchema = z.object({
+  summary: z.string().describe('One-line overall assessment of the repository'),
+  items: z.array(auditItemSchema).describe('One row per readiness check'),
+});
+
 /** JSON Schema for the agent's structured output. */
 export function toOutputSchema(schema: z.ZodType): Record<string, unknown> {
   const { $schema: _ignored, ...json } = z.toJSONSchema(schema) as Record<

@@ -1,6 +1,6 @@
 import type { RunEventInput } from '../events/run-event.types';
 
-export type AgentRole = 'index' | 'plan' | 'maker' | 'checker';
+export type AgentRole = 'index' | 'plan' | 'maker' | 'checker' | 'audit';
 
 export type AgentRunInput = {
   role: AgentRole;
@@ -40,4 +40,5 @@ export const ROLE_TOOLS: Record<AgentRole, string[]> = {
   plan: ['Read', 'Grep', 'Glob'],
   checker: ['Read', 'Grep', 'Glob'],
   maker: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
+  audit: ['Read', 'Grep', 'Glob'],
 };

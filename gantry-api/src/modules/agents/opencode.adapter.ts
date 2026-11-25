@@ -9,7 +9,7 @@ import {
   type AgentRunInput,
   type AgentRunResult,
 } from './agent-adapter';
-import { checkerSchema, indexSchema, planSchema } from './schemas';
+import { checkerSchema, indexSchema, planSchema, auditSchema } from './schemas';
 
 /**
  * Runs a role on the OpenCode CLI: free models, an agent harness (read/edit/
@@ -177,6 +177,8 @@ export class OpenCodeAdapter implements AgentAdapter {
         return this.config.agentModelMaker;
       case 'checker':
         return this.config.agentModelChecker;
+      case 'audit':
+        return this.config.agentModelAudit;
     }
   }
 }
@@ -187,6 +189,7 @@ const OPENCODE_AGENTS: Record<AgentRole, string> = {
   plan: 'plan',
   maker: 'build',
   checker: 'plan',
+  audit: 'plan',
 };
 
 type OpenCodeEvent = {
@@ -219,6 +222,8 @@ function roleSchema(role: AgentRole) {
       return planSchema;
     case 'checker':
       return checkerSchema;
+    case 'audit':
+      return auditSchema;
     default:
       return undefined;
   }

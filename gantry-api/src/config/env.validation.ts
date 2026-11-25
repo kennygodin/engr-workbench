@@ -23,6 +23,7 @@ const envSchema = Joi.object({
   AGENT_MODEL_PLAN: Joi.string().default('opencode/tidepool-alpha-free'),
   AGENT_MODEL_MAKER: Joi.string().default('opencode/deepseek-v4.1-flash-free'),
   AGENT_MODEL_CHECKER: Joi.string().default('opencode/tidepool-alpha-free'),
+  AGENT_MODEL_AUDIT: Joi.string().default('opencode/tidepool-alpha-free'),
   OPENCODE_BIN: Joi.string().default('opencode'),
   AGENT_MAX_TURNS: Joi.number().integer().min(5).max(500).default(80),
   AGENT_MAX_BUDGET_USD: Joi.number().min(0.1).max(100).default(5),

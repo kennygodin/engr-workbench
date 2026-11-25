@@ -82,6 +82,7 @@ model Repo {
 
   modules Module[]
   runs    Run[]
+  auditReports AuditReport[]
 
   @@map("repos")
 }
@@ -177,4 +178,35 @@ model RunEvent {
 
   @@index([runId, id])
   @@map("run_events")
+}
+
+/// One audit scorecard for a repo: one report per audit run, with its rows.
+model AuditReport {
+  id        String     @id @default(uuid()) @db.Uuid
+  repoId    String     @map("repo_id") @db.Uuid
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  items     AuditItem[]
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, createdAt])
+  @@map("audit_reports")
+}
+
+/// One row of an audit scorecard.
+model AuditItem {
+  id            String      @id @default(uuid()) @db.Uuid
+  reportId      String      @map("report_id") @db.Uuid
+  index         Int
+  title         String
+  status        ModuleHealth
+  score         Int
+  recommendation String?
+  evidence      String?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report AuditReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, index])
+  @@map("audit_items")
 }

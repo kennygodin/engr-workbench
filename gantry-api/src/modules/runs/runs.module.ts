@@ -6,5 +6,6 @@ import { RunsService } from './runs.service';
 @Module({
   controllers: [RunsController],
   providers: [RunsService, RunEventsStream],
+  exports: [RunsService],
 })
 export class RunsModule {}

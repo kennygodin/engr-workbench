@@ -8,6 +8,7 @@ import { DEFAULT_JOB_OPTIONS, QUEUES } from './queue.constants';
 const queues = BullModule.registerQueue(
   { name: QUEUES.INDEX },
   { name: QUEUES.PIPELINE },
+  { name: QUEUES.AUDIT },
 );
 
 @Global()
