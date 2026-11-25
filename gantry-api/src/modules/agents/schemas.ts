@@ -24,6 +24,10 @@ export const indexSchema = z.object({
           .describe('Folders or files, relative to the repo root'),
         health: z.enum(['good', 'warning', 'critical']),
         healthNote: z.string().describe('One sentence explaining the health'),
+        /// User stories the module enables, for the new-project workflow.
+        userStories: z.array(z.string()).optional(),
+        /// Acceptance criteria the module must meet.
+        acceptanceCriteria: z.array(z.string()).optional(),
         features: z.array(
           z.object({
             name: z.string(),

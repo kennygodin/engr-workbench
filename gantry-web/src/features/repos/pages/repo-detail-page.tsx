@@ -162,6 +162,8 @@ export function RepoDetailPage() {
                         <TableHead className="text-right">Features</TableHead>
                         <TableHead className="text-right">Endpoints</TableHead>
                         <TableHead className="text-right">Tests</TableHead>
+                        <TableHead className="text-right">Stories</TableHead>
+                        <TableHead className="text-right">Criteria</TableHead>
                         <TableHead>Paths</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -191,6 +193,12 @@ export function RepoDetailPage() {
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {module.testFiles.length}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {module.userStories?.length ?? 0}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {module.acceptanceCriteria?.length ?? 0}
                           </TableCell>
                           <TableCell className="text-muted-foreground max-w-[260px] truncate font-mono text-[11px]">
                             {module.paths.join(", ")}

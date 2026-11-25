@@ -125,6 +125,8 @@ export class IndexProcessor extends WorkerHost {
       features: module.features,
       endpoints: module.endpoints,
       testFiles: module.testFiles,
+      userStories: module.userStories ?? [],
+      acceptanceCriteria: module.acceptanceCriteria ?? [],
     }));
 
     await this.prisma.$transaction(async (tx) => {
@@ -155,6 +157,8 @@ export class IndexProcessor extends WorkerHost {
             paths: module.paths,
             health: module.health,
             healthNote: module.healthNote,
+            userStories: module.userStories ?? [],
+            acceptanceCriteria: module.acceptanceCriteria ?? [],
             features: module.features,
             endpoints: module.endpoints,
             testFiles: module.testFiles,
@@ -169,6 +173,8 @@ export class IndexProcessor extends WorkerHost {
             paths: saved.paths,
             health: saved.health,
             healthNote: saved.healthNote,
+            userStories: saved.userStories ?? [],
+            acceptanceCriteria: saved.acceptanceCriteria ?? [],
             features: saved.features as Prisma.InputJsonValue,
             endpoints: saved.endpoints as Prisma.InputJsonValue,
             testFiles: saved.testFiles,

@@ -70,6 +70,8 @@ export type Module = {
   testFiles: string[];
   version: number;
   isDeleted: boolean;
+  userStories: string[];
+  acceptanceCriteria: string[];
   createdAt: string;
   repo?: Repo;
   runs?: Run[];

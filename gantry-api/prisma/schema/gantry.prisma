@@ -119,6 +119,10 @@ model Module {
   version    Int          @default(0)
   /// Soft-deleted when a later index doesn't mention the module again.
   isDeleted  Boolean      @default(false) @map("is_deleted")
+  /// User stories for the module (new-project workflow).
+  userStories String[]    @map("user_stories")
+  /// Acceptance criteria the module must meet.
+  acceptanceCriteria String[] @map("acceptance_criteria")
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
@@ -145,6 +149,11 @@ model ModuleVersion {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  /// User stories captured in this version.
+  userStories String[]     @map("user_stories")
+  /// Acceptance criteria captured in this version.
+  acceptanceCriteria String[] @map("acceptance_criteria")
 
   @@unique([moduleId, version])
   @@map("module_versions")

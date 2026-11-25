@@ -164,10 +164,11 @@ test cases/results as entities.
    `kennygodin/youtube-clone` left the previous modules soft-deleted and created new
    active modules at `version 1`; a second re-index added more `module_versions` rows.
    `saveIndex` rewritten in `index.processor.ts` (interactive `$transaction`).
-2. **Catalog is JSON blobs.** `Module.features` / `Module.endpoints` are `Json`. Cannot edit a
-   user story, attach acceptance criteria, track a screen, or version a feature.
-   Fix: first-class `Feature`, `UserStory`, `AcceptanceCriterion`, `Screen`, `Endpoint`,
-   `TestCase`, `TestResult`.
+2. ⏳ **Catalog is JSON blobs — partially fixed.** `Module.features` / `Module.endpoints` are still
+   `Json`, but `Module.userStories` + `Module.acceptanceCriteria` now exist (indexSchema emits
+   them; migrations `20261125213800`/`20261125213900`). Full fix still open: first-class
+   `Feature`, `UserStory`, `AcceptanceCriterion`, `Screen`, `Endpoint`, `TestCase`, `TestResult`
+   entities; tracking screens stays open.
 3. **No identity or audit log.** No auth, no `approvedBy`, no activity table. For a bank this is
    the first question. Fix: minimal auth + `AuditLog(actor, action, entity, before, after, at)`.
 
@@ -265,6 +266,15 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P3 — user stories + acceptance criteria on modules)
+- Prisma: `Module.userStories` + `Module.acceptanceCriteria` (migrations
+  `20261125213800_add_module_user_stories_and_criteria`, `20261125213900_module_versions_user_stories`
+  — the second also adds the same columns to `ModuleVersion` so version history keeps them).
+- `indexSchema` modules gain optional `userStories` + `acceptanceCriteria`; `saveIndex`
+  upserts/creates with `?? []` so the columns stay populated per version.
+- Web `Module` type + repo-detail modules table: "Stories"/"Criteria" columns.
+- `format`/`lint`/`typecheck` clean (API + Web).
 
 ### 2026-11-25 (P3 — new-project workflow: repo creation)
 - `CreateProjectDto` (`POST /repos/new`) + `ReposService.createNewProject`:
