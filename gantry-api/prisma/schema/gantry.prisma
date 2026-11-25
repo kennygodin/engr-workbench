@@ -82,6 +82,12 @@ model Repo {
   lastDeployAt     DateTime?  @map("last_deploy_at") @db.Timestamptz(3)
   lastDeployStatus String?    @map("last_deploy_status")
   lastDeployOutput String?    @map("last_deploy_output")
+  /// Health check: GET this URL, or run this command in the repo's clone.
+  healthCheckUrl     String?   @map("health_check_url")
+  healthCheckCommand String?   @map("health_check_command")
+  lastHealthAt       DateTime? @map("last_health_at") @db.Timestamptz(3)
+  lastHealthStatus   String?   @map("last_health_status")
+  lastHealthOutput   String?   @map("last_health_output")
   lastIndexedSha String?    @map("last_indexed_sha")
   lastIndexedAt  DateTime?  @map("last_indexed_at") @db.Timestamptz(3)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)

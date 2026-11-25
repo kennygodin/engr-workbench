@@ -182,7 +182,9 @@ test cases/results as entities.
 - Deploy step: per-repo `deployCommand` + environment; run after approval; record result.
 - Bulk repo import via `gh repo list`. ✅ (`ReposService.importAll` → `POST /api/v1/repos/import`;
   Web: "Import all" button on ReposPage; smoke: connected ~70 repos to the dev DB)
-- Per-repo health check (configurable URL/command).
+- Per-repo health check (configurable URL/command). ✅ (`Repo.healthCheckUrl`/`healthCheckCommand`
+  + `lastHealthAt`/`lastHealthStatus`/`lastHealthOutput`; `ReposService.checkHealth` →
+  `POST /api/v1/repos/:id/health`; smoke: URL check returned `ok`, `HTTP 200`)
 - Auth-lite: user identity + role, `approvedBy`, approver ≠ maker.
 - `git init` + first commit (done 2026-11-25).
 
@@ -252,6 +254,14 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P2 — per-repo health check, fourth cheap win)
+- `Repo` gains `healthCheckUrl`, `healthCheckCommand`, `lastHealthAt`, `lastHealthStatus`,
+  `lastHealthOutput`; `ReposService.checkHealth(id)` GETs the URL (5 min timeout, ok = 2xx)
+  or runs the command in the repo's clone; `POST /api/v1/repos/:id/health` returns the updated repo.
+- Web types updated (`Repo`). Smoke: PATCHed `healthCheckUrl` on a repo, `POST .../health`
+  returned `lastHealthStatus: "ok"`, `lastHealthOutput: "HTTP 200"`.
+- Migration `20261125213500_add_repo_health_fields`; `ReposModule` imports `WorkspacesModule`.
 
 ### 2026-11-25 (P2 — bulk repo import, third cheap win)
 - `ReposService.importAll()`: `gh repo list` (via `GithubService`), upserts repos that aren't

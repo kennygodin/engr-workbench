@@ -1,8 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { tail } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { GithubService } from '../github';
 import { IndexingService } from '../indexing';
+import { WorkspacesService } from '../workspaces';
 import type { UpdateRepoDto } from './repos.dto';
+
+const HEALTH_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class ReposService {
@@ -10,6 +18,7 @@ export class ReposService {
     private readonly prisma: PrismaService,
     private readonly github: GithubService,
     private readonly indexing: IndexingService,
+    private readonly workspaces: WorkspacesService,
   ) {}
 
   list() {
@@ -74,6 +83,44 @@ export class ReposService {
   async reindex(id: string) {
     await this.get(id);
     return this.indexing.start(id);
+  }
+
+  /** Runs the repo's health check (URL or command) and records the result. */
+  async checkHealth(id: string) {
+    const repo = await this.prisma.repo.findUniqueOrThrow({ where: { id } });
+    let ok: boolean;
+    let output = '';
+    if (repo.healthCheckUrl) {
+      try {
+        const response = await fetch(repo.healthCheckUrl, {
+          signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_MS),
+        });
+        ok = response.ok;
+        output = `HTTP ${response.status}`;
+      } catch (error) {
+        ok = false;
+        output = error instanceof Error ? error.message : String(error);
+      }
+    } else if (repo.healthCheckCommand) {
+      const result = await this.workspaces.runShell(
+        this.workspaces.repoPath(repo.fullName),
+        repo.healthCheckCommand,
+        () => {},
+        HEALTH_CHECK_TIMEOUT_MS,
+      );
+      ok = result.code === 0;
+      output = tail((result.stdout + result.stderr).trim(), 500);
+    } else {
+      throw new ConflictException('No health check configured for this repo');
+    }
+    return this.prisma.repo.update({
+      where: { id: repo.id },
+      data: {
+        lastHealthAt: new Date(),
+        lastHealthStatus: ok ? 'ok' : 'fail',
+        lastHealthOutput: output.slice(0, 500),
+      },
+    });
   }
 
   async update(id: string, dto: UpdateRepoDto) {

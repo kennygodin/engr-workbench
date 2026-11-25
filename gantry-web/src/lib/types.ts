@@ -36,6 +36,11 @@ export type Repo = {
   testCommand: string | null;
   deployCommand: string | null;
   deployEnvironment: string | null;
+  healthCheckUrl: string | null;
+  healthCheckCommand: string | null;
+  lastHealthAt: string | null;
+  lastHealthStatus: string | null;
+  lastHealthOutput: string | null;
   lastIndexedSha: string | null;
   lastIndexedAt: string | null;
   createdAt: string;

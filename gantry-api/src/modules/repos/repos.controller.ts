@@ -45,4 +45,9 @@ export class ReposController {
   reindex(@Param('id', ParseUUIDPipe) id: string) {
     return this.repos.reindex(id);
   }
+
+  @Post(':id/health')
+  checkHealth(@Param('id', ParseUUIDPipe) id: string) {
+    return this.repos.checkHealth(id);
+  }
 }
