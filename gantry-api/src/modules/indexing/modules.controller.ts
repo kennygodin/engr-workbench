@@ -18,6 +18,7 @@ export class ModulesController {
     return this.prisma.module.findMany({
       where: { repoId },
       orderBy: { name: 'asc' },
+      include: { screens: true },
     });
   }
 
@@ -27,6 +28,7 @@ export class ModulesController {
       where: { id },
       include: {
         repo: true,
+        screens: true,
         runs: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });

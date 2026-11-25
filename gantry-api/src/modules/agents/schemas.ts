@@ -23,11 +23,25 @@ export const indexSchema = z.object({
           .array(z.string())
           .describe('Folders or files, relative to the repo root'),
         health: z.enum(['good', 'warning', 'critical']),
-        healthNote: z.string().describe('One sentence explaining the health'),
+        healthNote: z
+          .string()
+          .describe('One sentence explaining the health')
+          .optional(),
         /// User stories the module enables, for the new-project workflow.
         userStories: z.array(z.string()).optional(),
         /// Acceptance criteria the module must meet.
         acceptanceCriteria: z.array(z.string()).optional(),
+        /// Screens (pages) the module has — screen-level modeling.
+        screens: z
+          .array(
+            z.object({
+              name: z.string().describe('Screen name, e.g. "KYC Flow"'),
+              path: z.string().describe('Route or file path'),
+              title: z.string().optional(),
+              description: z.string().optional(),
+            }),
+          )
+          .optional(),
         features: z.array(
           z.object({
             name: z.string(),

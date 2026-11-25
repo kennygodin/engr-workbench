@@ -55,6 +55,16 @@ export type Feature = {
   userStories: string[];
 };
 export type Endpoint = { method: string; path: string; description: string };
+export type Screen = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  name: string;
+  path: string;
+  title: string | null;
+  description: string | null;
+  createdAt: string;
+};
 
 export type Module = {
   id: string;
@@ -72,6 +82,7 @@ export type Module = {
   isDeleted: boolean;
   userStories: string[];
   acceptanceCriteria: string[];
+  screens?: Screen[];
   createdAt: string;
   repo?: Repo;
   runs?: Run[];

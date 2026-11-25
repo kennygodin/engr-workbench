@@ -115,7 +115,6 @@ model Module {
   /// [{ method, path, description }]
   endpoints  Json
   testFiles  String[]     @map("test_files")
-  /// Latest version of this module (a new version per re-index).
   version    Int          @default(0)
   /// Soft-deleted when a later index doesn't mention the module again.
   isDeleted  Boolean      @default(false) @map("is_deleted")
@@ -123,6 +122,7 @@ model Module {
   userStories String[]    @map("user_stories")
   /// Acceptance criteria the module must meet.
   acceptanceCriteria String[] @map("acceptance_criteria")
+  screens    Screen[]
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
@@ -157,6 +157,23 @@ model ModuleVersion {
 
   @@unique([moduleId, version])
   @@map("module_versions")
+}
+
+/// One screen (page) of a module — screen-level modeling.
+model Screen {
+  id          String   @id @default(uuid()) @db.Uuid
+  moduleId    String   @map("module_id") @db.Uuid
+  slug        String
+  name        String
+  path        String
+  title       String?
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, slug])
+  @@map("screens")
 }
 
 /// One piece of work: indexing a repo, or one change request through the pipeline.

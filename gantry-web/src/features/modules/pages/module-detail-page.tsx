@@ -75,6 +75,9 @@ export function ModuleDetailPage() {
             <TabsTrigger value="endpoints">
               Endpoints ({data.endpoints.length})
             </TabsTrigger>
+            <TabsTrigger value="screens">
+              Screens ({data.screens?.length ?? 0})
+            </TabsTrigger>
             <TabsTrigger value="files">Files & tests</TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
           </TabsList>
@@ -136,6 +139,43 @@ export function ModuleDetailPage() {
               <EmptyState
                 icon={<RiFlashlightLine />}
                 title="No endpoints found"
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="screens" className="pt-4">
+            {data.screens?.length ? (
+              <div className="border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Screen</TableHead>
+                      <TableHead>Path</TableHead>
+                      <TableHead>Description</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.screens.map((screen) => (
+                      <TableRow key={screen.id}>
+                        <TableCell className="font-medium">
+                          {screen.title ?? screen.name}
+                        </TableCell>
+                        <TableCell className="font-mono text-[11px]">
+                          {screen.path}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground whitespace-normal">
+                          {screen.description ?? "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <EmptyState
+                icon={<RiFlashlightLine />}
+                title="No screens found"
+                description="Re-index this repository to capture screens."
               />
             )}
           </TabsContent>

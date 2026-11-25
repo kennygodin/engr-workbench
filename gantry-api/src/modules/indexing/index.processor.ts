@@ -127,6 +127,7 @@ export class IndexProcessor extends WorkerHost {
       testFiles: module.testFiles,
       userStories: module.userStories ?? [],
       acceptanceCriteria: module.acceptanceCriteria ?? [],
+      screens: module.screens ?? [],
     }));
 
     await this.prisma.$transaction(async (tx) => {
@@ -146,9 +147,10 @@ export class IndexProcessor extends WorkerHost {
       });
 
       for (const module of modules) {
+        const { screens, ...moduleData } = module;
         const saved = await tx.module.upsert({
           where: { repoId_slug: { repoId, slug: module.slug } },
-          create: { repoId, ...module, version: 1 },
+          create: { repoId, ...moduleData, version: 1 },
           update: {
             isDeleted: false,
             version: (previous.get(module.slug) ?? 0) + 1,
@@ -180,6 +182,21 @@ export class IndexProcessor extends WorkerHost {
             testFiles: saved.testFiles,
           },
         });
+
+        await tx.screen.deleteMany({ where: { moduleId: saved.id } });
+        const screenSeen = new Set<string>();
+        for (const screen of screens ?? []) {
+          await tx.screen.create({
+            data: {
+              moduleId: saved.id,
+              slug: uniqueSlug(screenSeen, screen.path || screen.name),
+              name: screen.name,
+              path: screen.path,
+              title: screen.title,
+              description: screen.description,
+            },
+          });
+        }
       }
 
       for (const module of existing.filter((m) => !seen.has(m.slug))) {

@@ -11,9 +11,9 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P3 — new-project workflow (starter done):** `POST /repos/new` creates a GitHub
-   repo + starts indexing. Remaining: per-project docs/user stories/acceptance criteria,
-   screen-level modeling, and the next milestone.
+1. **P4 — preview environments + export/share** (see §5). P3 is complete:
+   versioning, new-project repo creation, user stories/acceptance criteria, and screens.
+   Next: preview a change before merge, export/share the catalog and audit.
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -124,7 +124,7 @@ Legend: Done / Partial / Missing.
 | 3 | AI performs + requests review | Done | Maker → human approval |
 | 4 | Integrate + regression testing | Partial | One command; no coverage/regression baseline |
 | 5 | Human accept/reject/modify | Partial | Approve/revise/cancel; no inline edit of plan/diff |
-| 6 | View functions modular | Partial | Modules/features/stories yes; no acceptance-criteria entity, no screens |
+| 6 | View functions modular | Partial | Modules/features/stories/criteria/screens yes; still JSON blobs for features |
 | 7 | Update current function | Partial | Via prompt only, not structured editor |
 | 8 | Maintain versioning | Missing | Re-index deletes all modules; history destroyed |
 | 9 | Test run update | Done | Verify step |
@@ -137,7 +137,7 @@ Legend: Done / Partial / Missing.
 | # | Item | Status |
 |---|---|---|
 | 1 | Set up new requirements | Missing |
-| 2 | Repos (create/scaffold) | Partial (connect only) |
+| 2 | Repos (create/scaffold) | Done (connect + `POST /repos/new`) |
 | 3 | Documentation generation | Missing |
 | 4 | User stories | Partial (index-generated) |
 | 5 | Acceptance criteria | Partial (plan-level only) |
@@ -152,9 +152,9 @@ Legend: Done / Partial / Missing.
 No scores, recommendations, assist, or re-run.
 
 ### Frontend assistant
-~30%: modules/features/stories/endpoints are viewable. Missing: edit anything, rebuild at any
-granularity, preview, activity log with actor/time, deploy, export/share, versioning, screens,
-test cases/results as entities.
+~35%: modules/features/stories/criteria/endpoints/screens are viewable, plus version counts.
+Missing: edit anything, rebuild at any granularity, preview, activity log with actor/time,
+deploy UI, export/share, per-version diff, test cases/results as entities.
 
 ## 4. Structural blockers
 
@@ -164,11 +164,11 @@ test cases/results as entities.
    `kennygodin/youtube-clone` left the previous modules soft-deleted and created new
    active modules at `version 1`; a second re-index added more `module_versions` rows.
    `saveIndex` rewritten in `index.processor.ts` (interactive `$transaction`).
-2. ⏳ **Catalog is JSON blobs — partially fixed.** `Module.features` / `Module.endpoints` are still
-   `Json`, but `Module.userStories` + `Module.acceptanceCriteria` now exist (indexSchema emits
-   them; migrations `20261125213800`/`20261125213900`). Full fix still open: first-class
-   `Feature`, `UserStory`, `AcceptanceCriterion`, `Screen`, `Endpoint`, `TestCase`, `TestResult`
-   entities; tracking screens stays open.
+2. ⏳ **Catalog is JSON blobs — partially fixed.** `Module.userStories`,
+   `Module.acceptanceCriteria` and the `Screen` entity are now first-class (migrations
+   `20261125213800`/`20261125213900`/`20261125214000`); `Module.features` / `Module.endpoints`
+   remain `Json`. Full fix still open: first-class `Feature`, `UserStory`,
+   `AcceptanceCriterion`, `Endpoint`, `TestCase`, `TestResult`.
 3. **No identity or audit log.** No auth, no `approvedBy`, no activity table. For a bank this is
    the first question. Fix: minimal auth + `AuditLog(actor, action, entity, before, after, at)`.
 
@@ -200,8 +200,16 @@ test cases/results as entities.
   approver) still needs the maker identity — future work.)
 - `git init` + first commit (done 2026-11-25).
 
-**Deferred:** new-project workflow, screen-level modeling, full versioning, preview
-environments, export/share.
+**P3 — new project + versioning (complete 2026-11-25):**
+- `POST /repos/new` creates a private GitHub repo, connects it, starts indexing. ✅
+- `ModuleVersion` + upsert-by-slug + soft-delete keep index history. ✅
+- `Module.userStories` / `acceptanceCriteria` (+ version history). ✅
+- `Screen` entity, emitted by `indexSchema`, shown on the module page. ✅
+
+**P4 — preview + share (next):**
+- Preview environments: spin up a change's worktree, expose a URL, record preview status.
+- Export/share: JSON/Markdown export of modules/screens/stories/criteria and audit results.
+- Full first-class catalog entities and an activity log remain follow-ups.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -266,6 +274,17 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P3 complete — screen-level modeling)
+- Prisma `Screen` model (`screens`, unique `[moduleId, slug]`, FK cascade) + migration
+  `20261125214000_add_screens`; `indexSchema` modules accept optional `screens` with
+  `name`/`path`/`title`/`description`.
+- `saveIndex` replaces a module's screens on every re-index (`deleteMany` + create);
+  `screens` are destructured out of the module upsert so Prisma only sees scalar fields.
+- `GET /repos/:repoId/modules` and `GET /modules/:id` now include `screens`; web `Screen`
+  type, module page "Screens" tab, and repo-detail "Screens" count column.
+- `format`/`lint`/`typecheck` clean (API + Web). Existing modules have no screens until
+  the next index run (blocked by the OpenCode free-limit on the audit job).
 
 ### 2026-11-25 (P3 — user stories + acceptance criteria on modules)
 - Prisma: `Module.userStories` + `Module.acceptanceCriteria` (migrations
