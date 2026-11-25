@@ -11,8 +11,9 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P3 — new-project workflow + versioning** (see §5 deferred). First re-index one repo
-   end-to-end on the OpenCode driver; pre-index a real repo the night before.
+1. **P3 — new-project workflow (starter done):** `POST /repos/new` creates a GitHub
+   repo + starts indexing. Remaining: per-project docs/user stories/acceptance criteria,
+   screen-level modeling, and the next milestone.
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
