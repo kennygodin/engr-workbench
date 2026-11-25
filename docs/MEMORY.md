@@ -3,6 +3,54 @@
 > Durable state for the team and for agents. Update this file after every milestone.
 > Last updated: **2026-11-25**
 
+## 0. Resume here (fresh session)
+
+**State:** the core workbench is built, committed and pushed. Do **not** spend Claude Pro
+tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
+must move to free models.
+
+**Next task (in order):**
+
+1. **Implement the OpenCode free-model adapter** (see §6). This unblocks all agent work.
+2. **Build P1 — Audit & Readiness Dashboard** (see §5).
+3. **Build P2 — cheap headline wins** (see §5).
+
+**Adapter implementation checklist:**
+
+- Add `gantry-api/src/modules/agents/opencode.adapter.ts` implementing `AgentAdapter`.
+  Spawn `opencode run --model <model> --agent <agent> --format json --auto <prompt>` with
+  `cwd` = the step's worktree/clone, parse stdout as JSON-lines, and map:
+  `step_start` → ignore, `text` → `{ type: 'text', message }`,
+  `tool_use` → `{ type: 'tool', message, data: { tool } }`,
+  `step_finish` → accumulate `cost` (always 0) and tokens.
+- Structured output: OpenCode has no `json_schema` flag. Append the JSON schema to the
+  prompt, take the final text, strip ```json fences, `JSON.parse`, then validate with the
+  existing Zod schemas (`indexSchema`, `planSchema`, `checkerSchema`). On parse failure,
+  retry once with the parse error appended.
+- Add `AGENT_DRIVER=opencode|claude` to `gantry.config.ts` + `env.validation.ts`, plus
+  per-role model vars. Select the adapter in `agents.module.ts`. Keep the Claude adapter
+  as a fallback; never require a paid key.
+- Define project agents (read-only for index/plan/checker/audit, write+bash for maker).
+  Built-in `plan` is already read-only; `build` can be the maker. Prefer explicit project
+  agent files if the format supports permissions.
+- Set pipeline concurrency to 1 for the OpenCode driver; add retry with backoff on
+  rate-limit/429 errors.
+- Test end-to-end on a tiny repo before touching the audit dashboard.
+
+**Verified on 2026-11-25** (works):
+
+```bash
+opencode run --model opencode/deepseek-v4.1-flash-free --format json --auto \
+  "Reply with exactly this JSON: {\"ok\":true}"
+```
+
+Output is JSON-lines: `step_start`, `tool_use` (`part.tool`, `part.state.input`), `text`
+(`part.text`), `step_finish` (`part.cost` = 0, `part.tokens`). `opencode --version` = 2.4.1.
+Free models list: `opencode models`.
+
+**Do not:** put `ANTHROPIC_API_KEY` in `.env`; use Claude only if the user explicitly asks.
+**Do not:** add AI attribution to commits or PRs (see `AGENTS.md`).
+
 ## 1. The ask (from the MD)
 
 Build an AI agent platform for WayaBank that can:
@@ -152,16 +200,41 @@ health green → re-run audit → score up.
 Rule of thumb: **Tidepool for thinking, DeepSeek for typing, Flint for UI.** Switch when a task
 stalls twice on the current model or needs deeper reasoning than flash provides.
 
-### Gantry runtime
-Uses `@anthropic-ai/claude-agent-sdk`. The local machine is logged into a **Claude Pro
-subscription** (`~/.claude.json`, `billingType: stripe_subscription`). Keep
-`ANTHROPIC_API_KEY=` empty in `gantry-api/.env` so runs use that login — no per-token cash.
-Free OpenCode models are **not** usable by the Claude Agent SDK; using them would require a
-separate OpenAI-compatible adapter (optional later, not needed for the demo).
+### Gantry runtime — free via OpenCode (decided 2026-11-25)
 
-Per-role recommendation if/when a paid key is used: index = `claude-sonnet-5`,
-plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5` (escalate on retry).
-For the demo keep `AGENT_MODEL=claude-opus-5-5`.
+The user's Claude Pro quota is low and reserved for their own work. Gantry must **not**
+depend on it. Decision: add an **OpenCode CLI adapter** (option A) and make it the default
+driver. The Claude adapter stays available behind `AGENT_DRIVER=claude` for an emergency
+demo run, but is not required.
+
+Why it works: the pipeline already talks to `AgentAdapter`, not to Claude directly.
+OpenCode provides free models, the agent harness (read/edit/grep/bash), permissions, and
+JSON-lines output at `cost: 0`. No new signup, no API key.
+
+```
+AGENT_DRIVER=opencode
+OPENCODE_BIN=opencode
+OPENCODE_MODEL_INDEX=opencode/deepseek-v4.1-flash-free
+OPENCODE_MODEL_PLAN=opencode/tidepool-alpha-free
+OPENCODE_MODEL_MAKER=opencode/deepseek-v4.1-flash-free
+OPENCODE_MODEL_CHECKER=opencode/tidepool-alpha-free
+OPENCODE_MODEL_AUDIT=opencode/tidepool-alpha-free
+```
+
+Caveats: no native JSON-schema output (prompt + parse + Zod); ~2–5s process startup per
+step (concurrency 1); free-model quality below Opus (rely on the existing retry loop);
+rate limits (add backoff; fallback to Gemini free tier if needed).
+
+**Fallback ladder if OpenCode free models are rate-limited or too weak:**
+1. Google AI Studio Gemini free tier (free key, strong tool calling).
+2. OpenRouter free tier (free key, more models).
+3. Groq / Cerebras free tier (fast, free).
+4. Local Ollama — not recommended on this machine (Intel i7, 16GB, no GPU).
+
+The Claude adapter remains for reference. Claude model IDs valid in SDK 0.3.325:
+`claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5`, `claude-opus-4-8`,
+`claude-sonnet-4-6`. Per-role if ever used: index = `claude-sonnet-5`,
+plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 
 ## 7. Risks before Thursday
 
@@ -169,7 +242,8 @@ For the demo keep `AGENT_MODEL=claude-opus-5-5`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
 - Zero tests in Gantry itself — add at least one happy-path test before claiming "auto testing".
-- Claude Pro usage limits: pre-run the demo flow so the live run is light.
+- Claude Pro quota is low and reserved for the user's own work — the demo must run on the
+  OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
 
@@ -179,6 +253,9 @@ For the demo keep `AGENT_MODEL=claude-opus-5-5`.
   (commit `cf184c6`, 141 files; no `.env`, `node_modules` or `dist` committed).
 - Commit author/committer is the human only — no AI attribution.
 - Added `AGENTS.md` (conventions, no AI attribution) and this memory file.
-- Decision: free-only tooling; Gantry runtime uses the existing Claude Pro login
-  (`billingType: stripe_subscription`, `ANTHROPIC_API_KEY` stays empty).
-- Next: P1 Audit & Readiness Dashboard.
+- Decision: free-only tooling. Gantry runtime will use an **OpenCode CLI adapter** on free
+  models (`$0`), not the Claude Pro login — that quota is reserved for the user's work.
+- Verified the adapter approach: `opencode run --format json --auto` works, emits JSON-lines,
+  handles tools, reports `cost: 0`. OpenCode v2.4.1.
+- Next (fresh session): implement `opencode.adapter.ts`, then P1 Audit & Readiness Dashboard.
+  Full checklist is in §0 "Resume here".

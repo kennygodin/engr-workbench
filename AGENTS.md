@@ -18,8 +18,8 @@ plan → human approve → maker → checker → tests → human approve → PR.
    Commits and PRs are authored by the human only.
 2. **Agents never touch the default branch.** All work happens in a `gantry/*` worktree;
    a PR is opened only after a person approves the change.
-3. **No secrets in the repo or in prompts.** `.env` is gitignored; keep `ANTHROPIC_API_KEY`
-   empty to use the local `claude` login.
+3. **No secrets in the repo or in prompts.** `.env` is gitignored. Keep `ANTHROPIC_API_KEY`
+   empty; the runtime uses the free OpenCode adapter by default.
 4. **Keep the maker/checker separation.** The checker is read-only and must not be merged
    with the maker.
 5. **Update `docs/MEMORY.md`** after each milestone: what changed, what is next, any
@@ -30,8 +30,10 @@ plan → human approve → maker → checker → tests → human approve → PR.
 The team has no cash budget. Use free options only:
 
 - Build assistant: OpenCode free models (see `docs/MEMORY.md` → Model strategy).
-- Gantry runtime: the local `claude` login (Claude Pro subscription). Do not require a
-  paid `ANTHROPIC_API_KEY`. If a free/local adapter is added, it must stay optional.
+- Gantry runtime: the **OpenCode CLI adapter** on free models (`AGENT_DRIVER=opencode`).
+  Do not require a paid `ANTHROPIC_API_KEY`, and do not spend the user's Claude Pro quota
+  on Gantry runs. The Claude adapter stays as an optional fallback only.
+- Next task and adapter checklist: `docs/MEMORY.md` → §0 "Resume here".
 
 ## Commands
 
