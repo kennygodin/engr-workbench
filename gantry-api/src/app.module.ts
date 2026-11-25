@@ -1,0 +1,45 @@
+import { Module } from '@nestjs/common';
+import { APP_PIPE } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { RootConfigModule } from './config';
+import { LoggerModule } from './infrastructure/logger/logger.module';
+import { PrismaModule } from './infrastructure/prisma/prisma.module';
+import { QueueModule } from './infrastructure/queue/queue.module';
+import { RedisModule } from './infrastructure/redis/redis.module';
+import { EventsModule } from './modules/events';
+import { GithubModule } from './modules/github';
+import { HealthModule } from './modules/health/health.module';
+import { IndexingModule } from './modules/indexing';
+import { ReposModule } from './modules/repos';
+import { RunsModule } from './modules/runs';
+
+/** API process: accepts requests and streams run events. Slow work goes to the worker through BullMQ. */
+@Module({
+  imports: [
+    // Platform
+    RootConfigModule,
+    LoggerModule,
+    PrismaModule,
+    RedisModule,
+    QueueModule,
+    EventsModule,
+    HealthModule,
+
+    // Feature modules
+    GithubModule,
+    ReposModule,
+    IndexingModule,
+    RunsModule,
+  ],
+  providers: [
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    },
+  ],
+})
+export class AppModule {}

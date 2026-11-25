@@ -1,0 +1,23 @@
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { registerAs } from '@nestjs/config';
+
+function expandHome(path: string) {
+  return path.startsWith('~')
+    ? resolve(homedir(), path.slice(2))
+    : resolve(path);
+}
+
+export const gantryConfig = registerAs('gantry', () => {
+  const dataDir = expandHome(process.env.GANTRY_DATA_DIR ?? '~/.gantry');
+  return {
+    dataDir,
+    reposDir: resolve(dataDir, 'repos'),
+    worktreesDir: resolve(dataDir, 'worktrees'),
+    agentModel: process.env.AGENT_MODEL ?? 'claude-opus-5-5',
+    agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
+    agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
+    agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
+    pipelineMaxAttempts: Number(process.env.PIPELINE_MAX_ATTEMPTS ?? 3),
+  };
+});

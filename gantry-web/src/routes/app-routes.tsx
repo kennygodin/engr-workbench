@@ -1,0 +1,24 @@
+import type { RouteObject } from "react-router";
+import { AppShell } from "@/components/layout/app-shell";
+import { ApprovalsPage } from "@/features/approvals/pages/approvals-page";
+import { ModuleDetailPage } from "@/features/modules/pages/module-detail-page";
+import { OverviewPage } from "@/features/overview/pages/overview-page";
+import { RepoDetailPage } from "@/features/repos/pages/repo-detail-page";
+import { ReposPage } from "@/features/repos/pages/repos-page";
+import { RunDetailPage } from "@/features/runs/pages/run-detail-page";
+import { RunsPage } from "@/features/runs/pages/runs-page";
+
+export const appRoutes: RouteObject[] = [
+  {
+    element: <AppShell />,
+    children: [
+      { path: "/", element: <OverviewPage /> },
+      { path: "/repos", element: <ReposPage /> },
+      { path: "/repos/:repoId", element: <RepoDetailPage /> },
+      { path: "/modules/:moduleId", element: <ModuleDetailPage /> },
+      { path: "/runs", element: <RunsPage /> },
+      { path: "/runs/:runId", element: <RunDetailPage /> },
+      { path: "/approvals", element: <ApprovalsPage /> },
+    ],
+  },
+];

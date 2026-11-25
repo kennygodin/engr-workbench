@@ -1,0 +1,37 @@
+import {
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
+
+export class ConnectRepoDto {
+  /** owner/name, e.g. wayabank/kyc-service */
+  @IsString()
+  @Matches(/^[\w.-]+\/[\w.-]+$/, {
+    message: 'fullName must look like owner/name',
+  })
+  fullName: string;
+}
+
+/** Run config overrides when the indexer guessed a command wrong. Null clears it. */
+export class UpdateRepoDto {
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  installCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  buildCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  testCommand?: string | null;
+}

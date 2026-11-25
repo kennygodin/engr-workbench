@@ -1,0 +1,287 @@
+import { useState } from "react";
+import {
+  RiErrorWarningLine,
+  RiExternalLinkLine,
+  RiGitBranchLine,
+  RiRefreshLine,
+  RiStackLine,
+} from "@remixicon/react";
+import { Link, useNavigate, useParams } from "react-router";
+import { toast } from "sonner";
+import { EmptyState } from "@/components/common/empty-state";
+import { PageHeader } from "@/components/common/page-header";
+import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
+import {
+  HealthBadge,
+  HealthBar,
+  RepoStatusBadge,
+} from "@/components/common/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useModules } from "@/features/modules/api";
+import { RunsTable } from "@/features/runs/components/runs-table";
+import { useRuns } from "@/features/runs/api";
+import { shortSha, timeAgo } from "@/lib/format";
+import type { ModuleHealth, Repo } from "@/lib/types";
+import {
+  useReindexRepo,
+  useRepo,
+  useUpdateRunConfig,
+  type RunConfig,
+} from "../api";
+
+export function RepoDetailPage() {
+  const { repoId = "" } = useParams();
+  const repo = useRepo(repoId);
+  const modules = useModules(repoId);
+  const runs = useRuns({ repoId });
+  const reindex = useReindexRepo(repoId);
+  const navigate = useNavigate();
+
+  if (repo.isPending) return <LoadingBlock rows={6} />;
+  if (repo.error) return <ErrorBlock error={repo.error} />;
+  const data = repo.data;
+  const busy = ["pending", "cloning", "indexing"].includes(data.status);
+  const counts = (modules.data ?? []).reduce(
+    (acc, m) => ({ ...acc, [m.health]: acc[m.health] + 1 }),
+    { good: 0, warning: 0, critical: 0, unknown: 0 } as Record<
+      ModuleHealth,
+      number
+    >,
+  );
+  const latestIndex = data.runs?.find((run) => run.kind === "index");
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[
+          { label: "Repositories", to: "/repos" },
+          { label: data.fullName },
+        ]}
+        title={<span className="font-mono">{data.fullName}</span>}
+        meta={
+          <>
+            <RepoStatusBadge status={data.status} />
+            <span className="flex items-center gap-1">
+              <RiGitBranchLine className="size-3.5" />
+              {data.defaultBranch}@{shortSha(data.lastIndexedSha)}
+            </span>
+            <span className="flex items-center gap-1">
+              <RiStackLine className="size-3.5" />
+              {[data.language, ...data.frameworks]
+                .filter(Boolean)
+                .join(" · ") || "Unknown stack"}
+            </span>
+            <span>Indexed {timeAgo(data.lastIndexedAt)}</span>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              render={<a href={data.url} target="_blank" rel="noreferrer" />}
+            >
+              <RiExternalLinkLine data-icon="inline-start" />
+              GitHub
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || reindex.isPending}
+              onClick={() =>
+                reindex.mutate(undefined, {
+                  onSuccess: () => toast.success("Re-indexing started"),
+                  onError: (error) => toast.error(error.message),
+                })
+              }
+            >
+              {busy ? <Spinner /> : <RiRefreshLine data-icon="inline-start" />}
+              {busy ? "Indexing…" : "Re-index"}
+            </Button>
+          </>
+        }
+      />
+
+      <div className="flex flex-col gap-4 p-6">
+        {data.status === "failed" && (
+          <Alert variant="destructive">
+            <RiErrorWarningLine />
+            <AlertTitle>Indexing failed</AlertTitle>
+            <AlertDescription>{data.error}</AlertDescription>
+          </Alert>
+        )}
+        {busy && latestIndex && (
+          <Alert>
+            <Spinner />
+            <AlertTitle>Mapping this repository</AlertTitle>
+            <AlertDescription>
+              An agent is reading the code and grouping it into modules.{" "}
+              <Link className="underline" to={`/runs/${latestIndex.id}`}>
+                Watch the live log
+              </Link>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <Tabs defaultValue="modules">
+          <TabsList variant="line">
+            <TabsTrigger value="modules">
+              Modules {modules.data ? `(${modules.data.length})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="runs">Runs</TabsTrigger>
+            <TabsTrigger value="config">Run config</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="modules" className="pt-4">
+            {modules.data && modules.data.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                <div className="text-muted-foreground flex items-center gap-3 text-xs">
+                  <HealthBar counts={counts} />
+                  {counts.good} healthy · {counts.warning} need work ·{" "}
+                  {counts.critical} critical
+                </div>
+                <div className="border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Module</TableHead>
+                        <TableHead>Health</TableHead>
+                        <TableHead className="text-right">Features</TableHead>
+                        <TableHead className="text-right">Endpoints</TableHead>
+                        <TableHead className="text-right">Tests</TableHead>
+                        <TableHead>Paths</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {modules.data.map((module) => (
+                        <TableRow
+                          key={module.id}
+                          className="cursor-pointer"
+                          onClick={() => navigate(`/modules/${module.id}`)}
+                        >
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <span className="font-medium">{module.name}</span>
+                              <span className="text-muted-foreground max-w-[420px] truncate text-[11px]">
+                                {module.summary}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <HealthBadge health={module.health} />
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {module.features.length}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {module.endpoints.length}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {module.testFiles.length}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground max-w-[260px] truncate font-mono text-[11px]">
+                            {module.paths.join(", ")}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                icon={<RiStackLine />}
+                title={busy ? "Mapping modules…" : "No modules yet"}
+                description={
+                  busy
+                    ? "They will appear here when indexing finishes."
+                    : "Re-index the repository to map its modules."
+                }
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="runs" className="pt-4">
+            {runs.data && runs.data.length > 0 ? (
+              <div className="border">
+                <RunsTable runs={runs.data} showRepo={false} />
+              </div>
+            ) : (
+              <EmptyState icon={<RiRefreshLine />} title="No runs yet" />
+            )}
+          </TabsContent>
+
+          <TabsContent value="config" className="pt-4">
+            <RunConfigForm key={data.updatedAt} repo={data} />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </>
+  );
+}
+
+function RunConfigForm({ repo }: { repo: Repo }) {
+  const update = useUpdateRunConfig(repo.id);
+  const [config, setConfig] = useState<RunConfig>({
+    installCommand: repo.installCommand,
+    buildCommand: repo.buildCommand,
+    testCommand: repo.testCommand,
+  });
+  const field = (key: keyof RunConfig, label: string, hint: string) => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={key}>{label}</Label>
+      <Input
+        id={key}
+        className="font-mono"
+        value={config[key] ?? ""}
+        placeholder="Not set"
+        onChange={(event) =>
+          setConfig({ ...config, [key]: event.target.value || null })
+        }
+      />
+      <span className="text-muted-foreground text-[11px]">{hint}</span>
+    </div>
+  );
+
+  return (
+    <form
+      className="flex max-w-xl flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        update.mutate(config, {
+          onSuccess: () => toast.success("Run config saved"),
+          onError: (error) => toast.error(error.message),
+        });
+      }}
+    >
+      <p className="text-muted-foreground text-xs">
+        Detected by the indexer. Gantry runs these in each change's worktree to
+        verify it before you review.
+      </p>
+      {field("installCommand", "Install", "Runs first, e.g. bun install")}
+      {field("buildCommand", "Build", "Used when there is no test command")}
+      {field(
+        "testCommand",
+        "Test",
+        "Must exit 0 for a change to pass verification",
+      )}
+      <div>
+        <Button type="submit" disabled={update.isPending}>
+          {update.isPending && <Spinner />}
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}

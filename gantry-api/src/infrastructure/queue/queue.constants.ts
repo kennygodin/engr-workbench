@@ -1,0 +1,25 @@
+import type { DefaultJobOptions } from 'bullmq';
+
+/** Every BullMQ queue. Never inline a queue name string. */
+export const QUEUES = {
+  INDEX: 'index',
+  PIPELINE: 'pipeline',
+} as const;
+
+export const PIPELINE_JOBS = {
+  PLAN: 'plan',
+  EXECUTE: 'execute',
+  OPEN_PR: 'open-pr',
+} as const;
+
+export type RunJob = { runId: string };
+
+/**
+ * Agent jobs are expensive and not safe to replay blindly, so they run once.
+ * A failed run is retried by a person from the UI.
+ */
+export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
+  attempts: 1,
+  removeOnComplete: { age: 24 * 60 * 60 },
+  removeOnFail: { age: 7 * 24 * 60 * 60 },
+};

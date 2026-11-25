@@ -1,0 +1,144 @@
+/** Shapes returned by gantry-api. Replace with the generated OpenAPI client later. */
+
+export type RepoStatus =
+  "pending" | "cloning" | "indexing" | "ready" | "failed";
+export type ModuleHealth = "good" | "warning" | "critical" | "unknown";
+export type RunKind = "index" | "change";
+export type RunStatus =
+  | "queued"
+  | "indexing"
+  | "planning"
+  | "awaiting_plan_approval"
+  | "making"
+  | "checking"
+  | "verifying"
+  | "awaiting_change_approval"
+  | "opening_pr"
+  | "pr_opened"
+  | "completed"
+  | "failed"
+  | "cancelled";
+export type StepRole = "index" | "plan" | "maker" | "checker" | "verify" | "pr";
+export type StepStatus = "running" | "succeeded" | "failed";
+
+export type Repo = {
+  id: string;
+  fullName: string;
+  url: string;
+  defaultBranch: string;
+  status: RepoStatus;
+  error: string | null;
+  language: string | null;
+  frameworks: string[];
+  installCommand: string | null;
+  buildCommand: string | null;
+  testCommand: string | null;
+  lastIndexedSha: string | null;
+  lastIndexedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { modules: number; runs?: number };
+  runs?: Run[];
+};
+
+export type Feature = {
+  name: string;
+  description: string;
+  userStories: string[];
+};
+export type Endpoint = { method: string; path: string; description: string };
+
+export type Module = {
+  id: string;
+  repoId: string;
+  slug: string;
+  name: string;
+  summary: string;
+  paths: string[];
+  health: ModuleHealth;
+  healthNote: string | null;
+  features: Feature[];
+  endpoints: Endpoint[];
+  testFiles: string[];
+  createdAt: string;
+  repo?: Repo;
+  runs?: Run[];
+};
+
+export type Plan = {
+  summary: string;
+  steps: { title: string; detail: string; files: string[] }[];
+  filesToTouch: string[];
+  acceptanceCriteria: string[];
+  risks: string[];
+};
+
+export type CheckerVerdict = {
+  verdict: "approve" | "reject";
+  summary: string;
+  comments: {
+    file: string;
+    line: number | null;
+    severity: "blocker" | "suggestion";
+    comment: string;
+  }[];
+};
+
+export type RunStep = {
+  id: string;
+  runId: string;
+  role: StepRole;
+  attempt: number;
+  status: StepStatus;
+  summary: string | null;
+  output: unknown;
+  costUsd: string;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type Run = {
+  id: string;
+  repoId: string;
+  moduleId: string | null;
+  kind: RunKind;
+  prompt: string | null;
+  status: RunStatus;
+  branch: string | null;
+  baseSha: string | null;
+  plan: Plan | null;
+  planFeedback: string | null;
+  checkerVerdict: CheckerVerdict | null;
+  diff: string | null;
+  verifyPassed: boolean | null;
+  verifyOutput: string | null;
+  attempt: number;
+  prUrl: string | null;
+  costUsd: string;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  repo?: Partial<Repo> & { fullName: string };
+  module?: (Partial<Module> & { name: string }) | null;
+  steps?: RunStep[];
+};
+
+export type RunEvent = {
+  id: string;
+  runId: string;
+  stepId: string | null;
+  type: "status" | "step" | "text" | "tool" | "log" | "error" | "cost" | string;
+  message: string;
+  data: Record<string, unknown> | null;
+  at: string;
+};
+
+export type GithubRepo = {
+  fullName: string;
+  description: string | null;
+  isPrivate: boolean;
+  defaultBranch: string;
+  language: string | null;
+  updatedAt: string;
+  url: string;
+};

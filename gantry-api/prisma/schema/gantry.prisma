@@ -1,0 +1,180 @@
+enum RepoStatus {
+  pending
+  cloning
+  indexing
+  ready
+  failed
+
+  @@map("repo_status")
+}
+
+enum ModuleHealth {
+  good
+  warning
+  critical
+  unknown
+
+  @@map("module_health")
+}
+
+enum RunKind {
+  index
+  change
+
+  @@map("run_kind")
+}
+
+enum RunStatus {
+  queued
+  indexing
+  planning
+  awaiting_plan_approval
+  making
+  checking
+  verifying
+  awaiting_change_approval
+  opening_pr
+  pr_opened
+  completed
+  failed
+  cancelled
+
+  @@map("run_status")
+}
+
+enum StepRole {
+  index
+  plan
+  maker
+  checker
+  verify
+  pr
+
+  @@map("step_role")
+}
+
+enum StepStatus {
+  running
+  succeeded
+  failed
+
+  @@map("step_status")
+}
+
+/// A GitHub repository Gantry has been connected to.
+model Repo {
+  id             String     @id @default(uuid()) @db.Uuid
+  fullName       String     @unique @map("full_name")
+  url            String
+  defaultBranch  String     @default("main") @map("default_branch")
+  localPath      String?    @map("local_path")
+  status         RepoStatus @default(pending)
+  error          String?
+  language       String?
+  frameworks     String[]
+  installCommand String?    @map("install_command")
+  buildCommand   String?    @map("build_command")
+  testCommand    String?    @map("test_command")
+  lastIndexedSha String?    @map("last_indexed_sha")
+  lastIndexedAt  DateTime?  @map("last_indexed_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  modules Module[]
+  runs    Run[]
+
+  @@map("repos")
+}
+
+/// A functional area of a repo, found by the indexer.
+model Module {
+  id         String       @id @default(uuid()) @db.Uuid
+  repoId     String       @map("repo_id") @db.Uuid
+  slug       String
+  name       String
+  summary    String
+  paths      String[]
+  health     ModuleHealth @default(unknown)
+  healthNote String?      @map("health_note")
+  /// [{ name, description, userStories: string[] }]
+  features   Json
+  /// [{ method, path, description }]
+  endpoints  Json
+  testFiles  String[]     @map("test_files")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  runs Run[]
+
+  @@unique([repoId, slug])
+  @@map("modules")
+}
+
+/// One piece of work: indexing a repo, or one change request through the pipeline.
+model Run {
+  id             String    @id @default(uuid()) @db.Uuid
+  repoId         String    @map("repo_id") @db.Uuid
+  moduleId       String?   @map("module_id") @db.Uuid
+  kind           RunKind
+  prompt         String?
+  status         RunStatus @default(queued)
+  branch         String?
+  worktreePath   String?   @map("worktree_path")
+  baseSha        String?   @map("base_sha")
+  /// Plan agent output: { summary, steps, filesToTouch, acceptanceCriteria, risks }
+  plan           Json?
+  planFeedback   String?   @map("plan_feedback")
+  /// Latest checker output: { verdict, summary, comments }
+  checkerVerdict Json?     @map("checker_verdict")
+  diff           String?
+  verifyPassed   Boolean?  @map("verify_passed")
+  verifyOutput   String?   @map("verify_output")
+  attempt        Int       @default(0)
+  prUrl          String?   @map("pr_url")
+  costUsd        Decimal   @default(0) @map("cost_usd") @db.Decimal(10, 4)
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo   Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  module Module?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  steps  RunStep[]
+  events RunEvent[]
+
+  @@index([repoId, createdAt])
+  @@map("runs")
+}
+
+model RunStep {
+  id         String     @id @default(uuid()) @db.Uuid
+  runId      String     @map("run_id") @db.Uuid
+  role       StepRole
+  attempt    Int        @default(1)
+  status     StepStatus @default(running)
+  summary    String?
+  output     Json?
+  costUsd    Decimal    @default(0) @map("cost_usd") @db.Decimal(10, 4)
+  startedAt  DateTime   @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime?  @map("finished_at") @db.Timestamptz(3)
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, startedAt])
+  @@map("run_steps")
+}
+
+/// Live log line for a run. `id` is ordered, so clients resume with `?after=<id>`.
+model RunEvent {
+  id      BigInt   @id @default(autoincrement())
+  runId   String   @map("run_id") @db.Uuid
+  stepId  String?  @map("step_id") @db.Uuid
+  type    String
+  message String
+  data    Json?
+  at      DateTime @default(now()) @db.Timestamptz(3)
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, id])
+  @@map("run_events")
+}

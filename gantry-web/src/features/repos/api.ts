@@ -1,0 +1,84 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api-client";
+import type { GithubRepo, Repo, Run } from "@/lib/types";
+
+const BUSY = ["pending", "cloning", "indexing"];
+
+export const repoKeys = {
+  all: ["repos"] as const,
+  detail: (id: string) => ["repos", id] as const,
+};
+
+export function useRepos() {
+  return useQuery({
+    queryKey: repoKeys.all,
+    queryFn: () => api.get<Repo[]>("/repos"),
+    refetchInterval: (query) =>
+      query.state.data?.some((repo) => BUSY.includes(repo.status))
+        ? 3000
+        : false,
+  });
+}
+
+export function useRepo(id: string) {
+  return useQuery({
+    queryKey: repoKeys.detail(id),
+    queryFn: () => api.get<Repo>(`/repos/${id}`),
+    refetchInterval: (query) =>
+      query.state.data && BUSY.includes(query.state.data.status) ? 3000 : false,
+  });
+}
+
+export function useGithubOwners() {
+  return useQuery({
+    queryKey: ["github", "owners"],
+    queryFn: () => api.get<string[]>("/github/owners"),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function useGithubRepos(owner: string | null) {
+  return useQuery({
+    queryKey: ["github", "repos", owner],
+    queryFn: () =>
+      api.get<GithubRepo[]>(
+        `/github/repos?owner=${encodeURIComponent(owner ?? "")}`,
+      ),
+    enabled: owner !== null,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useConnectRepo() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (fullName: string) =>
+      api.post<{ repo: Repo; run: Run }>("/repos", { fullName }),
+    onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
+  });
+}
+
+export function useReindexRepo(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<Run>(`/repos/${id}/index`),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: repoKeys.all });
+      void client.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+}
+
+export type RunConfig = Pick<
+  Repo,
+  "installCommand" | "buildCommand" | "testCommand"
+>;
+
+export function useUpdateRunConfig(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (config: RunConfig) => api.patch<Repo>(`/repos/${id}`, config),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: repoKeys.detail(id) }),
+  });
+}

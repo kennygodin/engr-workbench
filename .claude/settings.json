@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -E '^\\(model|enum\\)|^\\\\s+[A-Za-z_]+$')"
+    ]
+  }
+}

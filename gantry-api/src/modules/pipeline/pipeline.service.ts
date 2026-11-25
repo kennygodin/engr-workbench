@@ -1,0 +1,423 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
+import { gantryConfig } from '../../config';
+import { tail } from '../../common/utils/exec';
+import type { Module, Prisma, Repo, Run } from '../../generated/prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  AGENT_ADAPTER,
+  checkerSchema,
+  planSchema,
+  toOutputSchema,
+  type AgentAdapter,
+  type CheckerOutput,
+  type PlanOutput,
+} from '../agents';
+import { RunEventsService, RunStateService } from '../events';
+import { WorkspacesService } from '../workspaces';
+import {
+  CHECKER_INSTRUCTIONS,
+  MAKER_INSTRUCTIONS,
+  PLAN_INSTRUCTIONS,
+  checkerFeedback,
+  checkerPrompt,
+  makerPrompt,
+  planPrompt,
+  prBody,
+  type ModuleContext,
+} from './prompts';
+
+type RunWithContext = Run & { repo: Repo; module: Module | null };
+
+const MAX_DIFF_FOR_REVIEW = 60_000;
+const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
+
+class Cancelled extends Error {}
+
+/**
+ * The change pipeline: plan → (person approves) → maker → checker → verify → (person approves) → PR.
+ * A checker rejection or failing tests send the run back to the maker, up to PIPELINE_MAX_ATTEMPTS.
+ */
+@Injectable()
+export class PipelineService {
+  private readonly logger = new Logger(PipelineService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly workspaces: WorkspacesService,
+    private readonly state: RunStateService,
+    private readonly events: RunEventsService,
+    @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
+    @Inject(gantryConfig.KEY)
+    private readonly config: ConfigType<typeof gantryConfig>,
+  ) {}
+
+  async plan(runId: string) {
+    await this.guard(runId, async (run) => {
+      await this.state.setStatus(runId, 'planning');
+      const worktree = await this.ensureWorktree(run);
+      const step = await this.state.startStep(runId, 'plan');
+      const result = await this.agent.run({
+        role: 'plan',
+        cwd: worktree,
+        prompt: planPrompt({
+          request: run.prompt ?? '',
+          repo: run.repo,
+          module: moduleContext(run.module),
+          feedback: run.planFeedback,
+          previousPlan: (run.plan as PlanOutput | null) ?? null,
+        }),
+        instructions: PLAN_INSTRUCTIONS,
+        outputSchema: toOutputSchema(planSchema),
+        effort: 'high',
+        onEvent: (event) =>
+          void this.events.emit(runId, { ...event, stepId: step.id }),
+      });
+      const parsed = result.ok
+        ? planSchema.safeParse(result.structured)
+        : undefined;
+      if (!parsed?.success) {
+        const reason = result.error ?? 'Plan did not match the schema';
+        await this.state.finishStep(runId, step.id, {
+          ok: false,
+          summary: reason,
+          costUsd: result.costUsd,
+        });
+        throw new Error(reason);
+      }
+      await this.state.finishStep(runId, step.id, {
+        ok: true,
+        summary: parsed.data.summary,
+        output: parsed.data,
+        costUsd: result.costUsd,
+      });
+      await this.state.setStatus(runId, 'awaiting_plan_approval', {
+        plan: parsed.data,
+      });
+    });
+  }
+
+  async execute(runId: string) {
+    await this.guard(runId, async (run) => {
+      const plan = planSchema.parse(run.plan);
+      const worktree = await this.ensureWorktree(run);
+      const baseSha = run.baseSha ?? '';
+      const module = moduleContext(run.module);
+      let feedback: string | null = null;
+
+      for (
+        let attempt = run.attempt + 1;
+        attempt <= this.config.pipelineMaxAttempts;
+        attempt++
+      ) {
+        await this.state.setStatus(runId, 'making', { attempt });
+
+        // Maker
+        const makerStep = await this.state.startStep(runId, 'maker', attempt);
+        const made = await this.agent.run({
+          role: 'maker',
+          cwd: worktree,
+          prompt: makerPrompt({
+            request: run.prompt ?? '',
+            plan,
+            repo: run.repo,
+            module,
+            attempt,
+            feedback,
+          }),
+          instructions: MAKER_INSTRUCTIONS,
+          effort: 'high',
+          onEvent: (event) =>
+            void this.events.emit(runId, { ...event, stepId: makerStep.id }),
+        });
+        await this.throwIfCancelled(runId);
+        const committed = made.ok
+          ? await this.workspaces.commitAll(
+              worktree,
+              `gantry: ${shortTitle(run.prompt)} (attempt ${attempt})`,
+            )
+          : false;
+        const { stat, patch } = await this.workspaces.diff(worktree, baseSha);
+        await this.state.finishStep(runId, makerStep.id, {
+          ok: made.ok && Boolean(patch),
+          summary: made.ok
+            ? committed
+              ? made.summary
+              : `No new changes. ${made.summary}`
+            : made.summary,
+          output: { diffStat: stat },
+          costUsd: made.costUsd,
+        });
+        if (!made.ok) throw new Error(`Maker failed: ${made.summary}`);
+        if (!patch) {
+          feedback = 'You did not change any files. Implement the plan.';
+          continue;
+        }
+        await this.prisma.run.update({
+          where: { id: runId },
+          data: { diff: patch },
+        });
+
+        // Checker
+        await this.state.setStatus(runId, 'checking');
+        const verdict = await this.check(
+          run,
+          plan,
+          module,
+          worktree,
+          stat,
+          patch,
+          attempt,
+        );
+        await this.throwIfCancelled(runId);
+        if (verdict.verdict === 'reject') {
+          feedback = checkerFeedback(verdict);
+          continue;
+        }
+
+        // Verify
+        await this.state.setStatus(runId, 'verifying');
+        const verify = await this.verify(run, worktree, attempt);
+        await this.throwIfCancelled(runId);
+        if (verify.passed === false) {
+          feedback = `The tests failed (\`${verify.command}\`). Output:\n${tail(verify.output, 6000)}`;
+          continue;
+        }
+
+        await this.state.setStatus(runId, 'awaiting_change_approval');
+        return;
+      }
+
+      throw new Error(
+        `Stopped after ${this.config.pipelineMaxAttempts} attempts. Last problem:\n${feedback ?? 'unknown'}`,
+      );
+    });
+  }
+
+  async openPr(runId: string) {
+    await this.guard(runId, async (run) => {
+      await this.state.setStatus(runId, 'opening_pr');
+      const step = await this.state.startStep(runId, 'pr');
+      const plan = planSchema.parse(run.plan);
+      const url = await this.workspaces.pushAndOpenPr(
+        run.repo,
+        run.worktreePath ?? '',
+        run.branch ?? '',
+        {
+          title: shortTitle(run.prompt, 70),
+          body: prBody({
+            runId,
+            request: run.prompt ?? '',
+            plan,
+            checker: (run.checkerVerdict as CheckerOutput | null) ?? null,
+            verifyPassed: run.verifyPassed,
+            verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
+          }),
+        },
+      );
+      await this.state.finishStep(runId, step.id, { ok: true, summary: url });
+      await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
+    });
+  }
+
+  private async check(
+    run: RunWithContext,
+    plan: PlanOutput,
+    module: ModuleContext | null,
+    worktree: string,
+    stat: string,
+    patch: string,
+    attempt: number,
+  ): Promise<CheckerOutput> {
+    const step = await this.state.startStep(run.id, 'checker', attempt);
+    const result = await this.agent.run({
+      role: 'checker',
+      cwd: worktree,
+      prompt: checkerPrompt({
+        request: run.prompt ?? '',
+        plan,
+        module,
+        diffStat: stat,
+        diff:
+          patch.length > MAX_DIFF_FOR_REVIEW
+            ? `${patch.slice(0, MAX_DIFF_FOR_REVIEW)}\n… diff truncated; read the files for the rest.`
+            : patch,
+      }),
+      instructions: CHECKER_INSTRUCTIONS,
+      outputSchema: toOutputSchema(checkerSchema),
+      effort: 'high',
+      onEvent: (event) =>
+        void this.events.emit(run.id, { ...event, stepId: step.id }),
+    });
+    const parsed = result.ok
+      ? checkerSchema.safeParse(result.structured)
+      : undefined;
+    if (!parsed?.success) {
+      const reason = result.error ?? 'Checker output did not match the schema';
+      await this.state.finishStep(run.id, step.id, {
+        ok: false,
+        summary: reason,
+        costUsd: result.costUsd,
+      });
+      throw new Error(`Checker failed: ${reason}`);
+    }
+    await this.prisma.run.update({
+      where: { id: run.id },
+      data: { checkerVerdict: parsed.data },
+    });
+    await this.state.finishStep(run.id, step.id, {
+      ok: parsed.data.verdict === 'approve',
+      summary: `${parsed.data.verdict}: ${parsed.data.summary}`,
+      output: parsed.data,
+      costUsd: result.costUsd,
+    });
+    return parsed.data;
+  }
+
+  /** Install, then test (or build when there are no tests). passed is null when nothing is configured. */
+  private async verify(run: RunWithContext, worktree: string, attempt: number) {
+    const command = run.repo.testCommand ?? run.repo.buildCommand;
+    const step = await this.state.startStep(run.id, 'verify', attempt);
+    if (!command) {
+      await this.state.finishStep(run.id, step.id, {
+        ok: true,
+        summary: 'No test or build command configured; skipped',
+      });
+      await this.prisma.run.update({
+        where: { id: run.id },
+        data: { verifyPassed: null, verifyOutput: null },
+      });
+      return { passed: null, command: null, output: '' };
+    }
+    const log = (line: string) =>
+      void this.events.emit(run.id, {
+        type: 'log',
+        stepId: step.id,
+        message: line,
+      });
+
+    let output = '';
+    if (run.repo.installCommand) {
+      log(`$ ${run.repo.installCommand}`);
+      const install = await this.workspaces.runShell(
+        worktree,
+        run.repo.installCommand,
+        log,
+        VERIFY_TIMEOUT_MS,
+      );
+      output += install.stdout + install.stderr;
+      if (install.code !== 0) {
+        return this.finishVerify(
+          run.id,
+          step.id,
+          false,
+          run.repo.installCommand,
+          output,
+        );
+      }
+    }
+    log(`$ ${command}`);
+    const result = await this.workspaces.runShell(
+      worktree,
+      command,
+      log,
+      VERIFY_TIMEOUT_MS,
+    );
+    output += result.stdout + result.stderr;
+    return this.finishVerify(
+      run.id,
+      step.id,
+      result.code === 0,
+      command,
+      output,
+    );
+  }
+
+  private async finishVerify(
+    runId: string,
+    stepId: string,
+    passed: boolean,
+    command: string,
+    output: string,
+  ) {
+    await this.prisma.run.update({
+      where: { id: runId },
+      data: { verifyPassed: passed, verifyOutput: tail(output, 20_000) },
+    });
+    await this.state.finishStep(runId, stepId, {
+      ok: passed,
+      summary: `${command} ${passed ? 'passed' : 'failed'}`,
+    });
+    return { passed, command, output };
+  }
+
+  private async ensureWorktree(run: RunWithContext) {
+    if (run.worktreePath && run.baseSha) return run.worktreePath;
+    await this.workspaces.syncClone(run.repo);
+    const worktree = await this.workspaces.createWorktree(run.repo, run.id);
+    await this.prisma.run.update({
+      where: { id: run.id },
+      data: {
+        worktreePath: worktree.path,
+        branch: worktree.branch,
+        baseSha: worktree.baseSha,
+      },
+    });
+    run.worktreePath = worktree.path;
+    run.branch = worktree.branch;
+    run.baseSha = worktree.baseSha;
+    await this.events.emit(run.id, {
+      type: 'log',
+      message: `Worktree ready on branch ${worktree.branch} from ${worktree.baseSha.slice(0, 7)}`,
+    });
+    return worktree.path;
+  }
+
+  /** Loads the run, runs the work, and turns any failure into a failed run with a reason. */
+  private async guard(
+    runId: string,
+    work: (run: RunWithContext) => Promise<void>,
+  ) {
+    const run = await this.prisma.run.findUnique({
+      where: { id: runId },
+      include: { repo: true, module: true },
+    });
+    if (!run || run.status === 'cancelled') return;
+    try {
+      await work(run);
+    } catch (error) {
+      if (error instanceof Cancelled) {
+        await this.events.emit(runId, {
+          type: 'log',
+          message: 'Run cancelled',
+        });
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Run ${runId} failed: ${message}`);
+      await this.events.emit(runId, { type: 'error', message });
+      await this.state.setStatus(runId, 'failed', { error: message });
+    }
+  }
+
+  private async throwIfCancelled(runId: string) {
+    if (await this.state.isCancelled(runId)) throw new Cancelled();
+  }
+}
+
+function moduleContext(module: Module | null): ModuleContext | null {
+  if (!module) return null;
+  return {
+    name: module.name,
+    summary: module.summary,
+    paths: module.paths,
+    features: module.features as Prisma.JsonValue,
+    endpoints: module.endpoints as Prisma.JsonValue,
+    testFiles: module.testFiles,
+  };
+}
+
+function shortTitle(prompt: string | null, max = 60) {
+  const line = (prompt ?? 'change').split('\n')[0].trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}

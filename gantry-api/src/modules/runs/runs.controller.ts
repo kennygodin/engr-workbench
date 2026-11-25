@@ -1,0 +1,99 @@
+import {
+  Body,
+  Controller,
+  Get,
+  MessageEvent,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Sse,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { interval, map, merge, type Observable } from 'rxjs';
+import { RunEventsService, RunEventsStream } from '../events';
+import { CreateChangeRunDto, RevisePlanDto } from './runs.dto';
+import { RunsService } from './runs.service';
+
+@ApiTags('runs')
+@Controller('runs')
+export class RunsController {
+  constructor(
+    private readonly runs: RunsService,
+    private readonly events: RunEventsService,
+    private readonly stream: RunEventsStream,
+  ) {}
+
+  @Get()
+  list(@Query('repoId') repoId?: string, @Query('moduleId') moduleId?: string) {
+    return this.runs.list({
+      repoId: repoId || undefined,
+      moduleId: moduleId || undefined,
+    });
+  }
+
+  @Post()
+  create(@Body() dto: CreateChangeRunDto) {
+    return this.runs.createChange(dto);
+  }
+
+  @Get(':id')
+  get(@Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.get(id);
+  }
+
+  @Get(':id/events/history')
+  history(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('after') after?: string,
+  ) {
+    return this.events.list(id, after || undefined);
+  }
+
+  /** Live log: stored events first, then new ones as they happen. Resume with ?after=<last id>. */
+  @Sse(':id/events')
+  live(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('after') after?: string,
+  ): Observable<MessageEvent> {
+    const events = this.stream.stream(id, after || undefined).pipe(
+      map((event): MessageEvent => ({
+        id: event.id,
+        type: 'run-event',
+        data: event,
+      })),
+    );
+    const heartbeat = interval(15_000).pipe(
+      map((): MessageEvent => ({ type: 'ping', data: '' })),
+    );
+    return merge(events, heartbeat);
+  }
+
+  @Post(':id/plan/approve')
+  approvePlan(@Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.approvePlan(id);
+  }
+
+  @Post(':id/plan/revise')
+  revisePlan(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RevisePlanDto,
+  ) {
+    return this.runs.revisePlan(id, dto.feedback);
+  }
+
+  @Post(':id/change/approve')
+  approveChange(@Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.approveChange(id);
+  }
+
+  @Post(':id/cancel')
+  cancel(@Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.cancel(id);
+  }
+
+  @Post(':id/retry')
+  retry(@Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.retry(id);
+  }
+}

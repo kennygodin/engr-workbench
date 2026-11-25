@@ -1,0 +1,11 @@
+// Conventions: uuid ids, @@map("snake_case") on every model, @map on multi-word columns, Timestamptz(3).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

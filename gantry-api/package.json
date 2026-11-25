@@ -1,0 +1,29 @@
+{
+  "name": "gantry-api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "packageManager": "bun@1.2.18",
+  "engines": { "node": ">=22", "bun": ">=1.2.18" },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "dev": "bun --watch src/main.ts",
+    "dev:worker": "bun --watch src/worker.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "infra:up": "docker compose up -d postgres redis",
+    "infra:down": "docker compose down",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "test": "bun test src",
+    "lint": "oxlint src",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test",
+    "openapi:export": "LOG_LEVEL=warn bun scripts/export-openapi.ts"
+  }
+}
