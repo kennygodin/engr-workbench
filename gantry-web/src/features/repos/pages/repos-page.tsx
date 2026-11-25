@@ -1,10 +1,16 @@
-import { RiAddLine, RiGitRepositoryLine } from "@remixicon/react";
+import {
+  RiAddLine,
+  RiGitRepositoryLine,
+  RiDownloadLine,
+} from "@remixicon/react";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
 import { RepoStatusBadge } from "@/components/common/status-badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -14,11 +20,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { shortSha, timeAgo } from "@/lib/format";
-import { useRepos } from "../api";
+import { useRepos, useImportAll } from "../api";
 import { ConnectRepoDialog } from "../components/connect-repo-dialog";
 
 export function ReposPage() {
   const repos = useRepos();
+  const importAll = useImportAll();
   const navigate = useNavigate();
 
   const connectButton = (
@@ -33,7 +40,28 @@ export function ReposPage() {
       <PageHeader
         title="Repositories"
         description="Repositories Gantry has mapped. Open one to see its modules and request changes."
-        actions={<ConnectRepoDialog trigger={connectButton} />}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              onClick={() =>
+                importAll.mutate(undefined, {
+                  onSuccess: (result) =>
+                    toast.success(
+                      `Connected ${result.created.length} of ${result.total} GitHub repos`,
+                    ),
+                  onError: (error) => toast.error(error.message),
+                })
+              }
+              disabled={importAll.isPending}
+            >
+              {importAll.isPending && <Spinner />}
+              <RiDownloadLine data-icon="inline-start" />
+              Import all
+            </Button>
+            <ConnectRepoDialog trigger={connectButton} />
+          </>
+        }
       />
       {repos.isPending ? (
         <LoadingBlock />

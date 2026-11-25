@@ -19,13 +19,7 @@ export type RunStatus =
   | "failed"
   | "cancelled";
 export type StepRole =
-  | "index"
-  | "plan"
-  | "maker"
-  | "checker"
-  | "verify"
-  | "pr"
-  | "deploy";
+  "index" | "plan" | "maker" | "checker" | "verify" | "pr" | "deploy";
 export type StepStatus = "running" | "succeeded" | "failed";
 
 export type Repo = {

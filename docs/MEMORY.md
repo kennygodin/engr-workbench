@@ -180,7 +180,8 @@ test cases/results as entities.
   (`Repo.deployCommand`/`deployEnvironment` + `lastDeployAt`/`lastDeployStatus`/`lastDeployOutput`;
   `PipelineService.deploy` runs after `openPr` in the run's worktree; `StepRole.deploy` step)
 - Deploy step: per-repo `deployCommand` + environment; run after approval; record result.
-- Bulk repo import via `gh repo list`.
+- Bulk repo import via `gh repo list`. ✅ (`ReposService.importAll` → `POST /api/v1/repos/import`;
+  Web: "Import all" button on ReposPage; smoke: connected ~70 repos to the dev DB)
 - Per-repo health check (configurable URL/command).
 - Auth-lite: user identity + role, `approvedBy`, approver ≠ maker.
 - `git init` + first commit (done 2026-11-25).
@@ -251,6 +252,13 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P2 — bulk repo import, third cheap win)
+- `ReposService.importAll()`: `gh repo list` (via `GithubService`), upserts repos that aren't
+  already connected; `POST /api/v1/repos/import` returns `{ created, total }`.
+- Web: "Import all" button on ReposPage header (`useImportAll` in `features/repos/api.ts`).
+- Migration `20261125213000_add_repo_deploy_fields` applied to dev DB.
+- Smoke: POST returned the created list; `GET /api/v1/repos` went from 2 to 72 repos.
 
 ### 2026-11-25 (P2 — deploy step, second cheap win)
 - `Repo` gains `deployCommand`, `deployEnvironment`, `lastDeployAt`, `lastDeployStatus`,

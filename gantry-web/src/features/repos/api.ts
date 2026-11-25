@@ -69,6 +69,15 @@ export function useReindexRepo(id: string) {
   });
 }
 
+export function useImportAll() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ created: string[]; total: number }>("/repos/import"),
+    onSuccess: () => void client.invalidateQueries({ queryKey: repoKeys.all }),
+  });
+}
+
 export type RunConfig = Pick<
   Repo,
   | "installCommand"

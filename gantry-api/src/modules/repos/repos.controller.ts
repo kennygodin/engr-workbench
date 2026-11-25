@@ -26,6 +26,11 @@ export class ReposController {
     return this.repos.connect(dto.fullName);
   }
 
+  @Post('import')
+  importAll() {
+    return this.repos.importAll();
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.repos.get(id);

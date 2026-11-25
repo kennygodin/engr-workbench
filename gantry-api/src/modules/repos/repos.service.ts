@@ -48,6 +48,29 @@ export class ReposService {
     return { repo, run };
   }
 
+  /** Bulk import: connects every repo from `gh repo list` that isn't in Gantry yet. */
+  async importAll() {
+    const remote = await this.github.listRepos();
+    const existing = await this.prisma.repo.findMany({
+      select: { fullName: true },
+    });
+    const known = new Set(existing.map((repo) => repo.fullName));
+    const created: string[] = [];
+    for (const repo of remote) {
+      if (known.has(repo.fullName)) continue;
+      await this.prisma.repo.create({
+        data: {
+          fullName: repo.fullName,
+          url: repo.url,
+          defaultBranch: repo.defaultBranch,
+          language: repo.language,
+        },
+      });
+      created.push(repo.fullName);
+    }
+    return { created, total: remote.length };
+  }
+
   async reindex(id: string) {
     await this.get(id);
     return this.indexing.start(id);
