@@ -6,15 +6,22 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ExportService } from '../export';
 import { ConnectRepoDto, CreateProjectDto, UpdateRepoDto } from './repos.dto';
 import { ReposService } from './repos.service';
 
 @ApiTags('repos')
 @Controller('repos')
 export class ReposController {
-  constructor(private readonly repos: ReposService) {}
+  constructor(
+    private readonly repos: ReposService,
+    private readonly exportService: ExportService,
+  ) {}
 
   @Get()
   list() {
@@ -54,5 +61,29 @@ export class ReposController {
   @Post(':id/health')
   checkHealth(@Param('id', ParseUUIDPipe) id: string) {
     return this.repos.checkHealth(id);
+  }
+
+  /** Download the catalog as JSON (default) or Markdown (P4 export/share). */
+  @Get(':id/export')
+  async export(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('format') format: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.exportService.file(
+      id,
+      format === 'markdown' ? 'markdown' : 'json',
+    );
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${file.filename}"`,
+    );
+    return file.body;
+  }
+
+  @Post(':id/share')
+  share(@Param('id', ParseUUIDPipe) id: string) {
+    return this.exportService.share(id);
   }
 }

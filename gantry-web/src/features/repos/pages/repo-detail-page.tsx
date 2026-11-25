@@ -1,9 +1,11 @@
 import { useState } from "react";
 import {
+  RiDownloadLine,
   RiErrorWarningLine,
   RiExternalLinkLine,
   RiGitBranchLine,
   RiRefreshLine,
+  RiShareForwardLine,
   RiStackLine,
 } from "@remixicon/react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -39,6 +41,7 @@ import type { ModuleHealth, Repo } from "@/lib/types";
 import {
   useReindexRepo,
   useRepo,
+  useShareRepo,
   useUpdateRunConfig,
   type RunConfig,
 } from "../api";
@@ -49,6 +52,7 @@ export function RepoDetailPage() {
   const modules = useModules(repoId);
   const runs = useRuns({ repoId });
   const reindex = useReindexRepo(repoId);
+  const share = useShareRepo(repoId);
   const navigate = useNavigate();
 
   if (repo.isPending) return <LoadingBlock rows={6} />;
@@ -96,6 +100,30 @@ export function RepoDetailPage() {
             >
               <RiExternalLinkLine data-icon="inline-start" />
               GitHub
+            </Button>
+            <Button
+              variant="outline"
+              render={<a href={`/api/v1/repos/${data.id}/export`} download />}
+            >
+              <RiDownloadLine data-icon="inline-start" />
+              Export JSON
+            </Button>
+            <Button
+              variant="outline"
+              disabled={share.isPending}
+              onClick={() =>
+                share.mutate(undefined, {
+                  onSuccess: ({ url }) => {
+                    void navigator.clipboard
+                      .writeText(`${window.location.origin}${url}`)
+                      .then(() => toast.success("Share link copied"));
+                  },
+                  onError: (error) => toast.error(error.message),
+                })
+              }
+            >
+              <RiShareForwardLine data-icon="inline-start" />
+              Share
             </Button>
             <Button
               variant="outline"
@@ -257,6 +285,8 @@ function RunConfigForm({ repo }: { repo: Repo }) {
     testCommand: repo.testCommand,
     deployCommand: repo.deployCommand,
     deployEnvironment: repo.deployEnvironment,
+    previewCommand: repo.previewCommand,
+    previewPort: repo.previewPort,
   });
   const field = (key: keyof RunConfig, label: string, hint: string) => (
     <div className="flex flex-col gap-1.5">
@@ -306,6 +336,31 @@ function RunConfigForm({ repo }: { repo: Repo }) {
         "Deploy environment",
         "e.g. production or staging, recorded with the deploy",
       )}
+      {field(
+        "previewCommand",
+        "Preview command",
+        "Serves a change worktree, e.g. npm run dev -- --host 0.0.0.0; $PORT is set",
+      )}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="previewPort">Preview port</Label>
+        <Input
+          id="previewPort"
+          className="font-mono"
+          value={config.previewPort ?? ""}
+          placeholder="Auto"
+          onChange={(event) =>
+            setConfig({
+              ...config,
+              previewPort: event.target.value
+                ? Number(event.target.value)
+                : null,
+            })
+          }
+        />
+        <span className="text-muted-foreground text-[11px]">
+          Optional fixed port; leave blank to pick a free one
+        </span>
+      </div>
       <div>
         <Button type="submit" disabled={update.isPending}>
           {update.isPending && <Spinner />}

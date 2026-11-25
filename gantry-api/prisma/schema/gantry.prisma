@@ -88,6 +88,9 @@ model Repo {
   lastHealthAt       DateTime? @map("last_health_at") @db.Timestamptz(3)
   lastHealthStatus   String?   @map("last_health_status")
   lastHealthOutput   String?   @map("last_health_output")
+  /// Preview environment: run this command in a change worktree with $PORT set.
+  previewCommand String? @map("preview_command")
+  previewPort    Int?    @map("preview_port")
   lastIndexedSha String?    @map("last_indexed_sha")
   lastIndexedAt  DateTime?  @map("last_indexed_at") @db.Timestamptz(3)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -96,6 +99,7 @@ model Repo {
   modules Module[]
   runs    Run[]
   auditReports AuditReport[]
+  shareLinks   ShareLink[]
 
   @@map("repos")
 }
@@ -200,6 +204,12 @@ model Run {
   /// Approver of the plan / of the change (auth-lite identity; docs/MEMORY.md §5 P2).
   approvedBy     String?   @map("approved_by") @db.Uuid
   approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  /// Preview environment for this change run (P4).
+  previewUrl     String?   @map("preview_url")
+  previewStatus  String?   @map("preview_status")
+  previewPid     Int?      @map("preview_pid")
+  previewPort    Int?      @map("preview_port")
+  previewOutput  String?   @map("preview_output")
   costUsd        Decimal   @default(0) @map("cost_usd") @db.Decimal(10, 4)
   error          String?
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -290,4 +300,16 @@ model AuditItem {
 
   @@unique([reportId, index])
   @@map("audit_items")
+}
+
+/// Public read-only link to a repo catalog export (P4 export/share).
+model ShareLink {
+  id        String   @id @default(uuid()) @db.Uuid
+  repoId    String   @map("repo_id") @db.Uuid
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@map("share_links")
 }

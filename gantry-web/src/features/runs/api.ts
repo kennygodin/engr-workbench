@@ -86,6 +86,21 @@ export const useApproveChange = (id: string) =>
 export const useCancelRun = (id: string) => useRunAction(id, "cancel");
 export const useRetryRun = (id: string) => useRunAction(id, "retry");
 
+export type PreviewInput = { command?: string; port?: number };
+export const useStartPreview = (id: string) =>
+  useRunAction<PreviewInput>(id, "preview");
+
+export function useStopPreview(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<Run>(`/runs/${id}/preview`),
+    onSuccess: (run) => {
+      client.setQueryData(runKeys.detail(id), run);
+      void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+    },
+  });
+}
+
 export function useCreateChangeRun() {
   const client = useQueryClient();
   return useMutation({

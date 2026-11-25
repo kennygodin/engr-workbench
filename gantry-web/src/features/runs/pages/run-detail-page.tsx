@@ -4,9 +4,11 @@ import {
   RiCloseCircleLine,
   RiErrorWarningLine,
   RiExternalLinkLine,
+  RiEyeLine,
   RiGitBranchLine,
   RiGitPullRequestLine,
   RiRefreshLine,
+  RiStopCircleLine,
 } from "@remixicon/react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
@@ -38,6 +40,8 @@ import {
   useRevisePlan,
   useRun,
   useRunEvents,
+  useStartPreview,
+  useStopPreview,
 } from "../api";
 import { PlanView } from "../components/plan-view";
 import { ReviewView } from "../components/review-view";
@@ -238,8 +242,44 @@ export function RunDetailPage() {
 function HeaderActions({ run }: { run: Run }) {
   const cancel = useCancelRun(run.id);
   const retry = useRetryRun(run.id);
+  const startPreview = useStartPreview(run.id);
+  const stopPreview = useStopPreview(run.id);
+  const onError = (error: Error) => toast.error(error.message);
   return (
     <>
+      {run.kind === "change" && run.previewStatus === "running" && (
+        <>
+          {run.previewUrl && (
+            <Button
+              variant="outline"
+              render={
+                <a href={run.previewUrl} target="_blank" rel="noreferrer" />
+              }
+            >
+              <RiExternalLinkLine data-icon="inline-start" />
+              Open preview
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={stopPreview.isPending}
+            onClick={() => stopPreview.mutate(undefined, { onError })}
+          >
+            <RiStopCircleLine data-icon="inline-start" />
+            Stop preview
+          </Button>
+        </>
+      )}
+      {run.kind === "change" && run.previewStatus !== "running" && (
+        <Button
+          variant="outline"
+          disabled={startPreview.isPending}
+          onClick={() => startPreview.mutate({}, { onError })}
+        >
+          <RiEyeLine data-icon="inline-start" />
+          {run.previewStatus === "failed" ? "Retry preview" : "Preview"}
+        </Button>
+      )}
       {run.prUrl && (
         <Button
           render={<a href={run.prUrl} target="_blank" rel="noreferrer" />}

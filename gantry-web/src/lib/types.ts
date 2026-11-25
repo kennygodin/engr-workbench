@@ -41,6 +41,8 @@ export type Repo = {
   lastHealthAt: string | null;
   lastHealthStatus: string | null;
   lastHealthOutput: string | null;
+  previewCommand: string | null;
+  previewPort: number | null;
   lastIndexedSha: string | null;
   lastIndexedAt: string | null;
   createdAt: string;
@@ -137,6 +139,10 @@ export type Run = {
   verifyOutput: string | null;
   attempt: number;
   prUrl: string | null;
+  previewUrl: string | null;
+  previewStatus: string | null;
+  previewPort: number | null;
+  previewOutput: string | null;
   approvedBy: string | null;
   approvedAt: string | null;
   costUsd: string;

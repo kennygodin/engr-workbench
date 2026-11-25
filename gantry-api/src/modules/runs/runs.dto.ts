@@ -1,8 +1,11 @@
 import {
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -34,4 +37,18 @@ export class ApproveDto {
   @IsString()
   @MaxLength(100)
   approvedBy?: string;
+}
+
+/** Optional overrides for a preview environment (P4). */
+export class StartPreviewDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  command?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1024)
+  @Max(65535)
+  port?: number;
 }

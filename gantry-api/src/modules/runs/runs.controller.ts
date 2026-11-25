@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   MessageEvent,
   Param,
@@ -12,7 +13,13 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { interval, map, merge, type Observable } from 'rxjs';
 import { RunEventsService, RunEventsStream } from '../events';
-import { CreateChangeRunDto, RevisePlanDto, ApproveDto } from './runs.dto';
+import { PreviewService } from '../preview';
+import {
+  CreateChangeRunDto,
+  RevisePlanDto,
+  ApproveDto,
+  StartPreviewDto,
+} from './runs.dto';
 import { RunsService } from './runs.service';
 
 @ApiTags('runs')
@@ -22,6 +29,7 @@ export class RunsController {
     private readonly runs: RunsService,
     private readonly events: RunEventsService,
     private readonly stream: RunEventsStream,
+    private readonly preview: PreviewService,
   ) {}
 
   @Get()
@@ -98,5 +106,24 @@ export class RunsController {
   @Post(':id/retry')
   retry(@Param('id', ParseUUIDPipe) id: string) {
     return this.runs.retry(id);
+  }
+
+  /** Preview environment (P4): start the repo's preview command for this run. */
+  @Post(':id/preview')
+  startPreview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: StartPreviewDto,
+  ) {
+    return this.preview.start(id, dto);
+  }
+
+  @Get(':id/preview')
+  getPreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.preview.get(id);
+  }
+
+  @Delete(':id/preview')
+  stopPreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.preview.stop(id);
   }
 }

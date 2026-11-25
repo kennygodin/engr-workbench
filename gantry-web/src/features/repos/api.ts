@@ -85,6 +85,8 @@ export type RunConfig = Pick<
   | "testCommand"
   | "deployCommand"
   | "deployEnvironment"
+  | "previewCommand"
+  | "previewPort"
 >;
 
 export function useUpdateRunConfig(id: string) {
@@ -93,5 +95,13 @@ export function useUpdateRunConfig(id: string) {
     mutationFn: (config: RunConfig) => api.patch<Repo>(`/repos/${id}`, config),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: repoKeys.detail(id) }),
+  });
+}
+
+/** Creates a public read-only link to this repo's catalog (P4). */
+export function useShareRepo(id: string) {
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ token: string; url: string }>(`/repos/${id}/share`),
   });
 }

@@ -11,9 +11,10 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P4 — preview environments + export/share** (see §5). P3 is complete:
-   versioning, new-project repo creation, user stories/acceptance criteria, and screens.
-   Next: preview a change before merge, export/share the catalog and audit.
+1. **P4 — preview + share: done** (see §5). Preview environments run a repo command in a
+   change worktree; catalog/audit export (JSON/Markdown) and public read-only share links
+   are wired end-to-end. Next milestone (P5): first-class catalog entities + activity log,
+   then security scanning.
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -108,13 +109,13 @@ Legend: Done / Partial / Missing.
 | 1 | Upload all repos | Partial | One-by-one connect; no org-wide/bulk import |
 | 2 | Auto testing | Partial | Tests run only during a change; no scheduled full-suite run |
 | 3 | Auto resolving | Partial | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix |
-| 4 | Auto deployment | Missing | Only opens a PR |
+| 4 | Auto deployment | Partial | `deployCommand` runs after PR open; no rollout/rollback |
 | 5 | AI maker/checker | Done | Real separation |
 | 6 | Human maker/checker | Partial | Approval gates, but one person, no roles/four-eyes, no `approvedBy` |
-| 7 | Notifications | Missing | In-app SSE only |
+| 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes |
 | 8 | Alerts | Missing | No alert rules/channels |
 | 9 | Security | Partial | Guardrails only; no SAST/secret/dependency scanning |
-| 10 | Health check | Partial | `/health` checks Postgres + Redis, not audited services |
+| 10 | Health check | Partial | `/health` (infra) + per-repo URL/command checks |
 
 ### Backend — systems needing update
 | # | Item | Status | Gap |
@@ -128,8 +129,8 @@ Legend: Done / Partial / Missing.
 | 7 | Update current function | Partial | Via prompt only, not structured editor |
 | 8 | Maintain versioning | Missing | Re-index deletes all modules; history destroyed |
 | 9 | Test run update | Done | Verify step |
-| 10 | Deployment | Missing | — |
-| 11 | Live | Missing | — |
+| 10 | Deployment | Partial | Post-PR `deployCommand` + recorded result |
+| 11 | Live | Partial | Preview environment per change run |
 | 12 | Maker/checker | Done (AI) / Partial (human) | — |
 | 13 | Security | Partial | — |
 
@@ -144,8 +145,8 @@ Legend: Done / Partial / Missing.
 | 6 | Third-party API registry | Missing (endpoints not classified) |
 | 7 | Detailed requirements | Missing |
 | 8–10 | Build / test / integrate | Partial |
-| 11 | Preview + security checks | Missing |
-| 12 | Deployment | Missing |
+| 11 | Preview + security checks | Partial (preview done; no SAST yet) |
+| 12 | Deployment | Partial |
 
 ### 22-row audit dashboard
 **0% as a feature.** Only three underlying data points exist (endpoints, test files, health).
@@ -206,10 +207,14 @@ deploy UI, export/share, per-version diff, test cases/results as entities.
 - `Module.userStories` / `acceptanceCriteria` (+ version history). ✅
 - `Screen` entity, emitted by `indexSchema`, shown on the module page. ✅
 
-**P4 — preview + share (next):**
-- Preview environments: spin up a change's worktree, expose a URL, record preview status.
-- Export/share: JSON/Markdown export of modules/screens/stories/criteria and audit results.
-- Full first-class catalog entities and an activity log remain follow-ups.
+**P4 — preview + share (complete 2026-11-25):**
+- `POST/GET/DELETE /runs/:id/preview` run `previewCommand` in a change worktree with `$PORT`,
+  wait for HTTP, record URL/pid/output; buttons on the run page. ✅
+- `GET /repos/:id/export?format=json|markdown` + public `POST /repos/:id/share` and
+  `GET /public/share/:token`; repo page Export/Share buttons and `/share/:token` page. ✅
+- Smoke: preview served HTTP 200 on port 4300 then stopped; export returned the markdown
+  catalog; share link returned 4 modules + the latest audit.
+- Follow-ups: first-class catalog entities, activity log, security scanning.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -274,6 +279,22 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P4 complete — preview environments + export/share)
+- Prisma: `Repo.previewCommand`/`previewPort`; `Run.previewUrl`/`previewStatus`/
+  `previewPid`/`previewPort`/`previewOutput`; new `ShareLink` model. Migration
+  `20261125223000_add_preview_and_share`.
+- `modules/preview/`: detached `sh -c` in the run worktree with `$PORT`, free-port scan from
+  4300, 15s HTTP readiness check, process-group kill on stop. Wired into `RunsController`
+  and `PreviewModule`.
+- `modules/export/`: snapshot of repo + active modules (screens, stories, criteria,
+  endpoints) + latest audit; JSON/Markdown download via `GET /repos/:id/export`;
+  random share token via `POST /repos/:id/share`, public `GET /public/share/:token`.
+- Web: preview controls on the run page, preview command/port in repo run config,
+  Export JSON + Share buttons, `/share/:token` read-only page, `api.delete`.
+- Smoke: preview HTTP 200 then stopped; markdown export rendered; share returned
+  `kennygodin/youtube-clone` with 4 modules and the latest audit.
+- `format`/`lint`/`typecheck` clean (API + Web).
 
 ### 2026-11-25 (P3 complete — screen-level modeling)
 - Prisma `Screen` model (`screens`, unique `[moduleId, slug]`, FK cascade) + migration

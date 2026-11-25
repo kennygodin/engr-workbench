@@ -8,6 +8,7 @@ import { RepoDetailPage } from "@/features/repos/pages/repo-detail-page";
 import { ReposPage } from "@/features/repos/pages/repos-page";
 import { RunDetailPage } from "@/features/runs/pages/run-detail-page";
 import { RunsPage } from "@/features/runs/pages/runs-page";
+import { SharePage } from "@/features/share/pages/share-page";
 
 export const appRoutes: RouteObject[] = [
   {
@@ -21,6 +22,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/runs", element: <RunsPage /> },
       { path: "/runs/:runId", element: <RunDetailPage /> },
       { path: "/approvals", element: <ApprovalsPage /> },
+      { path: "/share/:token", element: <SharePage /> },
     ],
   },
 ];

@@ -1,8 +1,11 @@
 import {
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 
@@ -73,4 +76,17 @@ export class UpdateRepoDto {
   @IsString()
   @MaxLength(500)
   healthCheckCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  previewCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsInt()
+  @Min(1024)
+  @Max(65535)
+  previewPort?: number | null;
 }
