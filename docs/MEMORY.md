@@ -280,6 +280,18 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 
 ## 8. Progress log
 
+### 2026-11-25 (fix — new-project empty repo)
+- Worker failure on the P3 smoke repo: `gh repo create` leaves an empty repo, so
+  `gh repo view --json defaultBranchRef` returned an empty name and the clone used
+  `--branch ` → `fatal: Remote branch not found`.
+- `GithubService.ensureInitialCommit(fullName, description)` seeds `README.md` through
+  the GitHub contents API on the repo's `default_branch` before indexing;
+  `toRepo` now treats a blank `defaultBranchRef.name` as missing (`main`).
+- Smoke: seeded the existing smoke repo → `viewRepo` returned `"main"`, 1 commit,
+  and a shallow clone with `--branch main` succeeded.
+- Removed the failed smoke repo + run from the dev DB; the GitHub repo still exists
+  (token needs `delete_repo`: `gh auth refresh -h github.com -s delete_repo`).
+
 ### 2026-11-25 (P4 complete — preview environments + export/share)
 - Prisma: `Repo.previewCommand`/`previewPort`; `Run.previewUrl`/`previewStatus`/
   `previewPid`/`previewPort`/`previewOutput`; new `ShareLink` model. Migration

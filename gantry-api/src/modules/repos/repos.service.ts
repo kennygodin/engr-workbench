@@ -62,16 +62,23 @@ export class ReposService {
     const args = ['repo', 'create', dto.name, '--private'];
     if (dto.description) args.push('-d', dto.description);
     const output = await execOrThrow('gh', args);
+    const branch = await this.github.ensureInitialCommit(
+      dto.name,
+      dto.description,
+    );
     const remote = await this.github.viewRepo(dto.name);
     const repo = await this.prisma.repo.upsert({
       where: { fullName: remote.fullName },
       create: {
         fullName: remote.fullName,
         url: remote.url,
-        defaultBranch: remote.defaultBranch,
+        defaultBranch: remote.defaultBranch || branch,
         language: remote.language,
       },
-      update: { url: remote.url, defaultBranch: remote.defaultBranch },
+      update: {
+        url: remote.url,
+        defaultBranch: remote.defaultBranch || branch,
+      },
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run, created: output.trim() };

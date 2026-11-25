@@ -59,6 +59,48 @@ export class GithubService {
     ]);
     return toRepo(JSON.parse(output) as GhRepoJson);
   }
+
+  /**
+   * A repo created by `gh repo create` is empty: it has no default-branch ref, so
+   * cloning with `--branch` fails. Seed a README through the GitHub API first.
+   */
+  async ensureInitialCommit(fullName: string, description?: string) {
+    const branch =
+      (
+        await execOrThrow('gh', [
+          'api',
+          `repos/${fullName}`,
+          '--jq',
+          '.default_branch',
+        ])
+      ).trim() || 'main';
+    try {
+      await execOrThrow('gh', [
+        'api',
+        `repos/${fullName}/contents/README.md`,
+        '--jq',
+        '.sha',
+      ]);
+      return branch;
+    } catch {
+      // No README yet — create the initial commit below.
+    }
+    const title = fullName.split('/').pop() ?? fullName;
+    const readme = `# ${title}\n\n${description ? `${description}\n\n` : ''}Created with Gantry.\n`;
+    await execOrThrow('gh', [
+      'api',
+      `repos/${fullName}/contents/README.md`,
+      '-X',
+      'PUT',
+      '-f',
+      'message=Initialize repository',
+      '-f',
+      `content=${Buffer.from(readme).toString('base64')}`,
+      '-f',
+      `branch=${branch}`,
+    ]);
+    return branch;
+  }
 }
 
 function toRepo(repo: GhRepoJson): GithubRepo {
@@ -66,7 +108,7 @@ function toRepo(repo: GhRepoJson): GithubRepo {
     fullName: repo.nameWithOwner,
     description: repo.description || null,
     isPrivate: repo.isPrivate,
-    defaultBranch: repo.defaultBranchRef?.name ?? 'main',
+    defaultBranch: repo.defaultBranchRef?.name?.trim() || 'main',
     language: repo.primaryLanguage?.name ?? null,
     updatedAt: repo.updatedAt,
     url: repo.url,
