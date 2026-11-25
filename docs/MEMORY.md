@@ -262,6 +262,17 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 
 ## 8. Progress log
 
+### 2026-11-25 (P3 — versioning: destructives indexing fix)
+- Prisma: `Module.version` + `Module.isDeleted`; new `ModuleVersion` model
+  (`module_versions`, unique on [moduleId, version]).
+- `index.processor.saveIndex`: upserts modules by `(repoId, slug)`, sets
+  `version = previous + 1`, creates a `ModuleVersion` per write, soft-deletes
+  modules the new index doesn't mention (no more `deleteMany`).
+- Migration `20261125213700_module_versions`; client regenerated; migrated + applied.
+- Smoke: re-indexed youtube-clone twice via the worker — old modules show
+  `is_deleted = true`, new ones `version = 1`, and `module_versions` grows per run.
+- Web `Module` type: `version`, `isDeleted`.
+
 ### 2026-11-25 (P2 — auth-lite, fifth cheap win)
 - `User` model (id, name, role, createdAt) + migration `20261125213600_add_users_and_run_approvals`;
   `Run.approvedBy`/`Run.approvedAt` + `Run.approver` relation.

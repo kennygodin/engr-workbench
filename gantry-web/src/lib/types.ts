@@ -68,6 +68,8 @@ export type Module = {
   features: Feature[];
   endpoints: Endpoint[];
   testFiles: string[];
+  version: number;
+  isDeleted: boolean;
   createdAt: string;
   repo?: Repo;
   runs?: Run[];

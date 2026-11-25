@@ -115,13 +115,39 @@ model Module {
   /// [{ method, path, description }]
   endpoints  Json
   testFiles  String[]     @map("test_files")
+  /// Latest version of this module (a new version per re-index).
+  version    Int          @default(0)
+  /// Soft-deleted when a later index doesn't mention the module again.
+  isDeleted  Boolean      @default(false) @map("is_deleted")
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
   runs Run[]
+  versions  ModuleVersion[]
 
   @@unique([repoId, slug])
   @@map("modules")
+}
+
+/// One version of a module: recorded on every re-index, upserted by slug.
+model ModuleVersion {
+  id         String    @id @default(uuid()) @db.Uuid
+  moduleId   String    @map("module_id") @db.Uuid
+  version    Int
+  name       String
+  summary    String
+  paths      String[]
+  health     ModuleHealth
+  healthNote String?   @map("health_note")
+  features   Json
+  endpoints  Json
+  testFiles  String[]  @map("test_files")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, version])
+  @@map("module_versions")
 }
 
 /// One piece of work: indexing a repo, or one change request through the pipeline.

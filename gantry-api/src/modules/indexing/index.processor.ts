@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { slugify } from '../../common/utils/slug';
+import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import {
   QUEUES,
@@ -100,29 +101,34 @@ export class IndexProcessor extends WorkerHost {
     }
   }
 
+  /**
+   * Upserts modules by slug and keeps a `ModuleVersion` row per re-index, so history
+   * survives (Blocker #1 in docs/MEMORY.md §4). Modules the index no longer mentions
+   * are soft-deleted instead of destroyed.
+   */
   private async saveIndex(repoId: string, index: IndexOutput, sha: string) {
     const seen = new Set<string>();
-    const modules = index.modules.map((module) => {
-      let slug = slugify(module.name) || 'module';
-      while (seen.has(slug)) slug = `${slug}-x`;
-      seen.add(slug);
-      return {
-        repoId,
-        slug,
-        name: module.name,
-        summary: module.summary,
-        paths: module.paths,
-        health: module.health,
-        healthNote: module.healthNote,
-        features: module.features,
-        endpoints: module.endpoints,
-        testFiles: module.testFiles,
-      };
+    const previous = new Map<string, number>();
+    const existing = await this.prisma.module.findMany({
+      where: { repoId },
+      select: { id: true, slug: true, version: true },
     });
-    await this.prisma.$transaction([
-      this.prisma.module.deleteMany({ where: { repoId } }),
-      this.prisma.module.createMany({ data: modules }),
-      this.prisma.repo.update({
+    for (const module of existing) previous.set(module.slug, module.version);
+
+    const modules = index.modules.map((module) => ({
+      slug: uniqueSlug(seen, module.name),
+      name: module.name,
+      summary: module.summary,
+      paths: module.paths,
+      health: module.health,
+      healthNote: module.healthNote,
+      features: module.features,
+      endpoints: module.endpoints,
+      testFiles: module.testFiles,
+    }));
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.repo.update({
         where: { id: repoId },
         data: {
           status: 'ready',
@@ -135,7 +141,55 @@ export class IndexProcessor extends WorkerHost {
           lastIndexedSha: sha,
           lastIndexedAt: new Date(),
         },
-      }),
-    ]);
+      });
+
+      for (const module of modules) {
+        const saved = await tx.module.upsert({
+          where: { repoId_slug: { repoId, slug: module.slug } },
+          create: { repoId, ...module, version: 1 },
+          update: {
+            isDeleted: false,
+            version: (previous.get(module.slug) ?? 0) + 1,
+            name: module.name,
+            summary: module.summary,
+            paths: module.paths,
+            health: module.health,
+            healthNote: module.healthNote,
+            features: module.features,
+            endpoints: module.endpoints,
+            testFiles: module.testFiles,
+          },
+        });
+        await tx.moduleVersion.create({
+          data: {
+            moduleId: saved.id,
+            version: saved.version,
+            name: saved.name,
+            summary: saved.summary,
+            paths: saved.paths,
+            health: saved.health,
+            healthNote: saved.healthNote,
+            features: saved.features as Prisma.InputJsonValue,
+            endpoints: saved.endpoints as Prisma.InputJsonValue,
+            testFiles: saved.testFiles,
+          },
+        });
+      }
+
+      for (const module of existing.filter((m) => !seen.has(m.slug))) {
+        await tx.module.update({
+          where: { id: module.id },
+          data: { isDeleted: true },
+        });
+      }
+    });
   }
+}
+
+/** First slug for a module name that isn't taken, adding "-x" on collision. */
+function uniqueSlug(seen: Set<string>, name: string) {
+  let slug = slugify(name) || 'module';
+  while (seen.has(slug)) slug = `${slug}-x`;
+  seen.add(slug);
+  return slug;
 }
