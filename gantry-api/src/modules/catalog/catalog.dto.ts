@@ -1,0 +1,80 @@
+import {
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
+
+export class ActorDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  actor?: string;
+}
+
+export class UpdateFeatureDto extends ActorDto {
+  @IsString()
+  @MaxLength(300)
+  name: string;
+
+  @IsString()
+  @MaxLength(4000)
+  description: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  userStories: string[];
+}
+
+export class UpdateEndpointDto extends ActorDto {
+  @IsString()
+  @MaxLength(50)
+  method: string;
+
+  @IsString()
+  @MaxLength(1000)
+  path: string;
+
+  @IsString()
+  @MaxLength(4000)
+  description: string;
+}
+
+export class CreateTestCaseDto extends ActorDto {
+  @IsUUID()
+  moduleId: string;
+
+  @IsString()
+  @MaxLength(300)
+  name: string;
+
+  @IsString()
+  @MaxLength(4000)
+  description: string;
+}
+
+export class UpdateTestCaseDto extends ActorDto {
+  @IsString()
+  @MaxLength(300)
+  name: string;
+
+  @IsString()
+  @MaxLength(4000)
+  description: string;
+}
+
+export class RecordTestResultDto extends ActorDto {
+  @IsIn(['pass', 'fail', 'skipped'])
+  status: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
+  output?: string;
+
+  @IsOptional()
+  @IsUUID()
+  runId?: string;
+}

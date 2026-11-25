@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { Queue } from 'bullmq';
+import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import {
   QUEUES,
@@ -22,6 +23,33 @@ export class IndexingService {
     await this.prisma.repo.update({
       where: { id: repoId },
       data: { status: 'pending', error: null },
+    });
+    await this.queue.add('index', { runId: run.id }, { jobId: run.id });
+    return run;
+  }
+
+  /** Starts a scoped rebuild of one module or feature (P6). */
+  async startRebuild(input: {
+    repoId: string;
+    moduleId: string;
+    moduleName: string;
+    featureId?: string;
+    featureName?: string;
+    actor?: string;
+  }) {
+    const scope = {
+      moduleId: input.moduleId,
+      featureId: input.featureId,
+      actor: input.actor,
+    } as Prisma.InputJsonValue;
+    const run = await this.prisma.run.create({
+      data: {
+        repoId: input.repoId,
+        moduleId: input.moduleId,
+        kind: 'rebuild',
+        prompt: `Rebuild ${input.featureName ?? input.moduleName}`,
+        scope,
+      },
     });
     await this.queue.add('index', { runId: run.id }, { jobId: run.id });
     return run;

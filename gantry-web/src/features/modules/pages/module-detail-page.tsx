@@ -1,8 +1,11 @@
 import { useState } from "react";
 import {
+  RiAddLine,
   RiArrowRightLine,
+  RiDeleteBinLine,
   RiFlashlightLine,
   RiPulseLine,
+  RiRefreshLine,
 } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -19,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
@@ -30,15 +34,30 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ActivityList } from "@/features/activity/components/activity-list";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useCreateChangeRun, useRuns } from "@/features/runs/api";
-import type { Module } from "@/lib/types";
-import { useModule } from "../api";
+import type { Endpoint, Feature, Module, TestCase } from "@/lib/types";
+import {
+  useCreateTestCase,
+  useDeleteTestCase,
+  useModule,
+  useRebuildFeature,
+  useRebuildModule,
+  useRecordTestResult,
+  useUpdateEndpoint,
+  useUpdateFeature,
+  useUpdateTestCase,
+} from "../api";
+
+const ACTOR = "user";
 
 export function ModuleDetailPage() {
   const { moduleId = "" } = useParams();
   const module = useModule(moduleId);
   const runs = useRuns({ moduleId });
+  const rebuild = useRebuildModule(module.data?.repoId ?? "");
+  const navigate = useNavigate();
 
   if (module.isPending) return <LoadingBlock rows={6} />;
   if (module.error) return <ErrorBlock error={module.error} />;
@@ -64,6 +83,24 @@ export function ModuleDetailPage() {
             {data.healthNote && <span>{data.healthNote}</span>}
           </>
         }
+        actions={
+          <Button
+            variant="outline"
+            disabled={rebuild.isPending}
+            onClick={() =>
+              rebuild.mutate(
+                { id: data.id, actor: ACTOR },
+                {
+                  onSuccess: (run) => navigate(`/runs/${run.id}`),
+                  onError: (error) => toast.error(error.message),
+                },
+              )
+            }
+          >
+            <RiRefreshLine data-icon="inline-start" />
+            Rebuild module
+          </Button>
+        }
       />
 
       <div className="grid gap-6 p-6 xl:grid-cols-[1fr_360px]">
@@ -79,30 +116,29 @@ export function ModuleDetailPage() {
               Screens ({data.screens?.length ?? 0})
             </TabsTrigger>
             <TabsTrigger value="files">Files & tests</TabsTrigger>
+            <TabsTrigger value="cases">
+              Test cases ({data.testCases?.length ?? 0})
+            </TabsTrigger>
+            <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
           </TabsList>
 
           <TabsContent value="features" className="flex flex-col gap-3 pt-4">
             {data.features.map((feature) => (
-              <div key={feature.name} className="border p-4">
-                <div className="text-xs font-medium">{feature.name}</div>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {feature.description}
-                </p>
-                {feature.userStories.length > 0 && (
-                  <ul className="mt-3 flex flex-col gap-1.5">
-                    {feature.userStories.map((story) => (
-                      <li
-                        key={story}
-                        className="border-primary/40 border-l-2 pl-2.5 text-xs"
-                      >
-                        {story}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <EditableFeature
+                key={feature.id}
+                feature={feature}
+                moduleId={data.id}
+                repoId={data.repoId}
+              />
             ))}
+            {data.features.length === 0 && (
+              <EmptyState
+                icon={<RiFlashlightLine />}
+                title="No features found"
+                description="Re-index this repository to capture features."
+              />
+            )}
           </TabsContent>
 
           <TabsContent value="endpoints" className="pt-4">
@@ -111,26 +147,19 @@ export function ModuleDetailPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-20">Method</TableHead>
-                      <TableHead>Path</TableHead>
+                      <TableHead className="w-32">Method</TableHead>
+                      <TableHead className="w-64">Path</TableHead>
                       <TableHead>Description</TableHead>
+                      <TableHead className="w-24" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {data.endpoints.map((endpoint) => (
-                      <TableRow key={`${endpoint.method} ${endpoint.path}`}>
-                        <TableCell>
-                          <Badge variant="outline" className="font-mono">
-                            {endpoint.method}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="font-mono text-[11px]">
-                          {endpoint.path}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground whitespace-normal">
-                          {endpoint.description}
-                        </TableCell>
-                      </TableRow>
+                      <EditableEndpointRow
+                        key={endpoint.id}
+                        endpoint={endpoint}
+                        moduleId={data.id}
+                      />
                     ))}
                   </TableBody>
                 </Table>
@@ -189,6 +218,14 @@ export function ModuleDetailPage() {
             />
           </TabsContent>
 
+          <TabsContent value="cases" className="pt-4">
+            <TestsPanel module={data} />
+          </TabsContent>
+
+          <TabsContent value="activity" className="pt-4">
+            <ActivityList repoId={data.repoId} />
+          </TabsContent>
+
           <TabsContent value="runs" className="pt-4">
             {runs.data && runs.data.length > 0 ? (
               <div className="border">
@@ -206,6 +243,457 @@ export function ModuleDetailPage() {
         <RequestChangeCard module={data} />
       </div>
     </>
+  );
+}
+
+function EditableFeature({
+  feature,
+  moduleId,
+  repoId,
+}: {
+  feature: Feature;
+  moduleId: string;
+  repoId: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(feature.name);
+  const [description, setDescription] = useState(feature.description);
+  const [stories, setStories] = useState(feature.userStories.join("\n"));
+  const update = useUpdateFeature(moduleId);
+  const rebuild = useRebuildFeature(repoId);
+  const navigate = useNavigate();
+
+  const save = () =>
+    update.mutate(
+      {
+        id: feature.id,
+        actor: ACTOR,
+        name: name.trim(),
+        description: description.trim(),
+        userStories: stories
+          .split("\n")
+          .map((story) => story.trim())
+          .filter(Boolean),
+      },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast.success("Feature saved");
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
+
+  return (
+    <div className="border p-4">
+      {editing ? (
+        <div className="flex flex-col gap-2">
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Textarea
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            className="min-h-16"
+          />
+          <Textarea
+            value={stories}
+            onChange={(event) => setStories(event.target.value)}
+            placeholder="One user story per line"
+            className="min-h-16"
+          />
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={update.isPending || !name.trim()}
+              onClick={save}
+            >
+              {update.isPending ? <Spinner /> : null}
+              Save
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-xs font-medium">{feature.name}</div>
+            <div className="flex gap-1">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={rebuild.isPending}
+                onClick={() =>
+                  rebuild.mutate(
+                    { id: feature.id, actor: ACTOR },
+                    {
+                      onSuccess: (run) => navigate(`/runs/${run.id}`),
+                      onError: (error) => toast.error(error.message),
+                    },
+                  )
+                }
+              >
+                Rebuild
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+            </div>
+          </div>
+          <p className="text-muted-foreground mt-1 text-xs">
+            {feature.description}
+          </p>
+          {feature.userStories.length > 0 && (
+            <ul className="mt-3 flex flex-col gap-1.5">
+              {feature.userStories.map((story) => (
+                <li
+                  key={story}
+                  className="border-primary/40 border-l-2 pl-2.5 text-xs"
+                >
+                  {story}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function EditableEndpointRow({
+  endpoint,
+  moduleId,
+}: {
+  endpoint: Endpoint;
+  moduleId: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [method, setMethod] = useState(endpoint.method);
+  const [path, setPath] = useState(endpoint.path);
+  const [description, setDescription] = useState(endpoint.description);
+  const update = useUpdateEndpoint(moduleId);
+
+  if (editing) {
+    return (
+      <TableRow>
+        <TableCell>
+          <Input
+            value={method}
+            onChange={(event) => setMethod(event.target.value)}
+          />
+        </TableCell>
+        <TableCell>
+          <Input
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+          />
+        </TableCell>
+        <TableCell>
+          <Input
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </TableCell>
+        <TableCell>
+          <div className="flex gap-1">
+            <Button
+              size="icon-xs"
+              disabled={update.isPending || !method.trim() || !path.trim()}
+              onClick={() =>
+                update.mutate(
+                  {
+                    id: endpoint.id,
+                    actor: ACTOR,
+                    method: method.trim(),
+                    path: path.trim(),
+                    description: description.trim(),
+                  },
+                  {
+                    onSuccess: () => {
+                      setEditing(false);
+                      toast.success("Endpoint saved");
+                    },
+                    onError: (error) => toast.error(error.message),
+                  },
+                )
+              }
+            >
+              Save
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              onClick={() => setEditing(false)}
+            >
+              ✕
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+    );
+  }
+
+  return (
+    <TableRow>
+      <TableCell>
+        <Badge variant="outline" className="font-mono">
+          {endpoint.method}
+        </Badge>
+      </TableCell>
+      <TableCell className="font-mono text-[11px]">{endpoint.path}</TableCell>
+      <TableCell className="text-muted-foreground whitespace-normal">
+        {endpoint.description}
+      </TableCell>
+      <TableCell>
+        <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function TestsPanel({ module }: { module: Module }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [recording, setRecording] = useState<string | null>(null);
+  const [status, setStatus] = useState("pass");
+  const [output, setOutput] = useState("");
+  const create = useCreateTestCase(module.repoId, module.id);
+  const remove = useDeleteTestCase(module.repoId, module.id);
+  const rename = useUpdateTestCase(module.id);
+  const record = useRecordTestResult(module.repoId, module.id);
+  const cases = module.testCases ?? [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Add a test case</CardTitle>
+          <CardDescription>
+            Keep the catalog's acceptance tests alongside the feature they
+            cover.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Test case name"
+          />
+          <Textarea
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="What should this test verify?"
+            className="min-h-16"
+          />
+          <Button
+            size="sm"
+            className="self-start"
+            disabled={create.isPending || !name.trim()}
+            onClick={() =>
+              create.mutate(
+                {
+                  name: name.trim(),
+                  description: description.trim(),
+                  actor: ACTOR,
+                },
+                {
+                  onSuccess: () => {
+                    setName("");
+                    setDescription("");
+                    toast.success("Test case added");
+                  },
+                  onError: (error) => toast.error(error.message),
+                },
+              )
+            }
+          >
+            <RiAddLine data-icon="inline-start" />
+            Add test case
+          </Button>
+        </CardContent>
+      </Card>
+
+      {cases.length === 0 ? (
+        <EmptyState
+          icon={<RiFlashlightLine />}
+          title="No test cases yet"
+          description="Add one above, or re-index to discover test files."
+        />
+      ) : (
+        <div className="border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Test case</TableHead>
+                <TableHead className="w-28">Latest result</TableHead>
+                <TableHead className="w-64">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {cases.map((testCase) => (
+                <TestCaseRow
+                  key={testCase.id}
+                  testCase={testCase}
+                  recording={recording === testCase.id}
+                  status={status}
+                  output={output}
+                  onStatus={setStatus}
+                  onOutput={setOutput}
+                  onRecord={() => {
+                    record.mutate(
+                      {
+                        id: testCase.id,
+                        status,
+                        output: output.trim() || undefined,
+                        actor: ACTOR,
+                      },
+                      {
+                        onSuccess: () => {
+                          setRecording(null);
+                          setOutput("");
+                          toast.success("Result recorded");
+                        },
+                        onError: (error) => toast.error(error.message),
+                      },
+                    );
+                  }}
+                  onToggleRecord={() =>
+                    setRecording(recording === testCase.id ? null : testCase.id)
+                  }
+                  onDelete={() =>
+                    remove.mutate(testCase.id, {
+                      onSuccess: () => toast.success("Test case removed"),
+                      onError: (error) => toast.error(error.message),
+                    })
+                  }
+                  onRename={(next) =>
+                    rename.mutate(
+                      {
+                        id: testCase.id,
+                        actor: ACTOR,
+                        name: next,
+                        description: testCase.description,
+                      },
+                      {
+                        onSuccess: () => toast.success("Test case saved"),
+                        onError: (error) => toast.error(error.message),
+                      },
+                    )
+                  }
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TestCaseRow({
+  testCase,
+  recording,
+  status,
+  output,
+  onStatus,
+  onOutput,
+  onRecord,
+  onToggleRecord,
+  onDelete,
+  onRename,
+}: {
+  testCase: TestCase;
+  recording: boolean;
+  status: string;
+  output: string;
+  onStatus: (value: string) => void;
+  onOutput: (value: string) => void;
+  onRecord: () => void;
+  onToggleRecord: () => void;
+  onDelete: () => void;
+  onRename: (name: string) => void;
+}) {
+  const [name, setName] = useState(testCase.name);
+  const latest = testCase.results[0];
+
+  return (
+    <TableRow>
+      <TableCell>
+        <div className="flex items-center gap-2">
+          <Input
+            className="h-7 max-w-56"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => {
+              if (name.trim() && name !== testCase.name) onRename(name.trim());
+            }}
+          />
+          <span className="text-muted-foreground text-[11px]">
+            {testCase.description}
+          </span>
+        </div>
+      </TableCell>
+      <TableCell>
+        {latest ? (
+          <Badge
+            variant={latest.status === "pass" ? "default" : "destructive"}
+            className="text-[10px]"
+          >
+            {latest.status}
+          </Badge>
+        ) : (
+          <span className="text-muted-foreground text-[11px]">not run</span>
+        )}
+      </TableCell>
+      <TableCell>
+        {recording ? (
+          <div className="flex flex-col gap-1">
+            <div className="flex gap-1">
+              <select
+                className="border-border bg-background h-7 border px-2 text-[11px]"
+                value={status}
+                onChange={(event) => onStatus(event.target.value)}
+              >
+                <option value="pass">pass</option>
+                <option value="fail">fail</option>
+                <option value="skipped">skipped</option>
+              </select>
+              <Button size="icon-xs" onClick={onRecord}>
+                Save
+              </Button>
+              <Button size="icon-xs" variant="ghost" onClick={onToggleRecord}>
+                ✕
+              </Button>
+            </div>
+            <Input
+              className="h-7"
+              value={output}
+              onChange={(event) => onOutput(event.target.value)}
+              placeholder="Output (optional)"
+            />
+          </div>
+        ) : (
+          <div className="flex gap-1">
+            <Button size="xs" variant="outline" onClick={onToggleRecord}>
+              Record result
+            </Button>
+            <Button size="icon-xs" variant="ghost" onClick={onDelete}>
+              <RiDeleteBinLine />
+            </Button>
+          </div>
+        )}
+      </TableCell>
+    </TableRow>
   );
 }
 

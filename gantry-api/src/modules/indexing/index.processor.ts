@@ -15,9 +15,15 @@ import {
   type AgentAdapter,
   type IndexOutput,
 } from '../agents';
+import { ActivityService } from '../activity';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
-import { INDEX_INSTRUCTIONS, indexPrompt } from '../pipeline/prompts';
+import {
+  INDEX_INSTRUCTIONS,
+  REBUILD_INSTRUCTIONS,
+  indexPrompt,
+  rebuildPrompt,
+} from '../pipeline/prompts';
 
 /** Clones a repo and maps it into modules, features and endpoints. */
 @Processor(QUEUES.INDEX, { concurrency: 1 })
@@ -29,6 +35,7 @@ export class IndexProcessor extends WorkerHost {
     private readonly workspaces: WorkspacesService,
     private readonly state: RunStateService,
     private readonly events: RunEventsService,
+    private readonly activity: ActivityService,
     @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
   ) {
     super();
@@ -43,6 +50,9 @@ export class IndexProcessor extends WorkerHost {
     const repo = run.repo;
     const log = (message: string) =>
       void this.events.emit(runId, { type: 'log', message });
+
+    // P6: a rebuild run touches one module (or one feature) only.
+    if (run.kind === 'rebuild') return this.processRebuild(run, repo, log);
 
     try {
       await this.state.setStatus(runId, 'indexing');
@@ -99,6 +109,216 @@ export class IndexProcessor extends WorkerHost {
       await this.events.emit(runId, { type: 'error', message });
       await this.state.setStatus(runId, 'failed', { error: message });
     }
+  }
+
+  /** Rebuild one module/feature from the code without touching other catalog entries. */
+  private async processRebuild(
+    run: { id: string; scope: Prisma.JsonValue },
+    repo: { fullName: string; defaultBranch: string },
+    log: (message: string) => void,
+  ) {
+    const scope = parseScope(run.scope);
+    const module = await this.prisma.module.findUnique({
+      where: { id: scope.moduleId },
+      include: { repo: true },
+    });
+    if (!module) throw new Error('Rebuild target module no longer exists');
+    const feature = scope.featureId
+      ? await this.prisma.feature.findUnique({
+          where: { id: scope.featureId },
+        })
+      : null;
+    const step = await this.state.startStep(run.id, 'index');
+
+    try {
+      await this.state.setStatus(run.id, 'indexing');
+      log(`Rebuilding ${module.name}${feature ? ` / ${feature.name}` : ''}`);
+      const clone = await this.workspaces.syncClone(repo, log);
+      log(`At commit ${clone.sha.slice(0, 7)}`);
+
+      const result = await this.agent.run({
+        role: 'index',
+        cwd: clone.path,
+        prompt: rebuildPrompt(repo.fullName, module.name, feature?.name),
+        instructions: REBUILD_INSTRUCTIONS,
+        outputSchema: toOutputSchema(indexSchema),
+        effort: 'medium',
+        onEvent: (event) =>
+          void this.events.emit(run.id, { ...event, stepId: step.id }),
+      });
+      const parsed = result.ok
+        ? indexSchema.safeParse(result.structured)
+        : undefined;
+      if (!parsed?.success) {
+        const reason =
+          result.error ?? 'Rebuild output did not match the schema';
+        await this.state.finishStep(run.id, step.id, {
+          ok: false,
+          summary: reason,
+          costUsd: result.costUsd,
+        });
+        throw new Error(reason);
+      }
+      const output = parsed.data.modules[0];
+      if (!output) throw new Error('Rebuild returned no module');
+
+      await this.applyRebuild(module.id, output, feature?.name);
+      const summary = feature
+        ? `Rebuilt feature "${feature.name}" in ${module.name}`
+        : `Rebuilt module "${module.name}"`;
+      await this.state.finishStep(run.id, step.id, {
+        ok: true,
+        summary,
+        costUsd: result.costUsd,
+      });
+      await this.activity.log({
+        repoId: module.repoId,
+        actor: scope.actor,
+        action: feature ? 'feature.rebuilt' : 'module.rebuilt',
+        entityType: feature ? 'feature' : 'module',
+        entityId: feature?.id ?? module.id,
+        summary,
+      });
+      await this.state.setStatus(run.id, 'completed');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Rebuild ${run.id} failed: ${message}`);
+      await this.events.emit(run.id, { type: 'error', message });
+      await this.state.setStatus(run.id, 'failed', { error: message });
+    }
+  }
+
+  /** Applies the scoped agent output, bumps the module version and logs history. */
+  private async applyRebuild(
+    moduleId: string,
+    output: IndexOutput['modules'][number],
+    featureName?: string,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const current = await tx.module.findUniqueOrThrow({
+        where: { id: moduleId },
+      });
+      const data: Prisma.ModuleUpdateInput = { version: current.version + 1 };
+      const currentFeatures = await tx.feature.findMany({
+        where: { moduleId },
+        orderBy: { name: 'asc' },
+      });
+      const currentEndpoints = await tx.endpoint.findMany({
+        where: { moduleId },
+        orderBy: { path: 'asc' },
+      });
+
+      if (featureName) {
+        const target = currentFeatures.find(
+          (item) =>
+            item.name === featureName || item.slug === slugify(featureName),
+        );
+        const replacement =
+          output.features.find(
+            (item) =>
+              item.name === featureName ||
+              slugify(item.name) === slugify(featureName),
+          ) ?? output.features[0];
+        if (target && replacement) {
+          await tx.feature.update({
+            where: { id: target.id },
+            data: {
+              name: replacement.name,
+              description: replacement.description,
+              userStories: replacement.userStories,
+            },
+          });
+        }
+        data.features = (
+          await tx.feature.findMany({
+            where: { moduleId },
+            orderBy: { name: 'asc' },
+          })
+        ).map((item) => ({
+          name: item.name,
+          description: item.description,
+          userStories: item.userStories,
+        })) as Prisma.InputJsonValue;
+        data.endpoints = currentEndpoints.map((item) => ({
+          method: item.method,
+          path: item.path,
+          description: item.description,
+        })) as Prisma.InputJsonValue;
+      } else {
+        data.name = output.name;
+        data.summary = output.summary;
+        data.paths = output.paths;
+        data.health = output.health;
+        data.healthNote = output.healthNote;
+        data.userStories = output.userStories ?? [];
+        data.acceptanceCriteria = output.acceptanceCriteria ?? [];
+        data.testFiles = output.testFiles;
+        data.features = output.features as Prisma.InputJsonValue;
+        data.endpoints = output.endpoints as Prisma.InputJsonValue;
+
+        await tx.feature.deleteMany({ where: { moduleId } });
+        const featureSeen = new Set<string>();
+        for (const feature of output.features) {
+          await tx.feature.create({
+            data: {
+              moduleId,
+              slug: uniqueSlug(featureSeen, feature.name),
+              name: feature.name,
+              description: feature.description,
+              userStories: feature.userStories,
+            },
+          });
+        }
+        await tx.endpoint.deleteMany({ where: { moduleId } });
+        const endpointSeen = new Set<string>();
+        for (const endpoint of output.endpoints) {
+          await tx.endpoint.create({
+            data: {
+              moduleId,
+              slug: uniqueSlug(
+                endpointSeen,
+                `${endpoint.method} ${endpoint.path}`,
+              ),
+              method: endpoint.method,
+              path: endpoint.path,
+              description: endpoint.description,
+            },
+          });
+        }
+        await tx.screen.deleteMany({ where: { moduleId } });
+        const screenSeen = new Set<string>();
+        for (const screen of output.screens ?? []) {
+          await tx.screen.create({
+            data: {
+              moduleId,
+              slug: uniqueSlug(screenSeen, screen.path || screen.name),
+              name: screen.name,
+              path: screen.path,
+              title: screen.title,
+              description: screen.description,
+            },
+          });
+        }
+      }
+
+      const saved = await tx.module.update({ where: { id: moduleId }, data });
+      await tx.moduleVersion.create({
+        data: {
+          moduleId: saved.id,
+          version: saved.version,
+          name: saved.name,
+          summary: saved.summary,
+          paths: saved.paths,
+          health: saved.health,
+          healthNote: saved.healthNote,
+          userStories: saved.userStories ?? [],
+          acceptanceCriteria: saved.acceptanceCriteria ?? [],
+          features: saved.features as Prisma.InputJsonValue,
+          endpoints: saved.endpoints as Prisma.InputJsonValue,
+          testFiles: saved.testFiles,
+        },
+      });
+    });
   }
 
   /**
@@ -183,6 +403,39 @@ export class IndexProcessor extends WorkerHost {
           },
         });
 
+        // First-class catalog entities (P5): re-index replaces the indexed
+        // features/endpoints while keeping the JSON snapshot for agent prompts.
+        await tx.feature.deleteMany({ where: { moduleId: saved.id } });
+        const featureSeen = new Set<string>();
+        for (const feature of module.features) {
+          await tx.feature.create({
+            data: {
+              moduleId: saved.id,
+              slug: uniqueSlug(featureSeen, feature.name),
+              name: feature.name,
+              description: feature.description,
+              userStories: feature.userStories,
+            },
+          });
+        }
+
+        await tx.endpoint.deleteMany({ where: { moduleId: saved.id } });
+        const endpointSeen = new Set<string>();
+        for (const endpoint of module.endpoints) {
+          await tx.endpoint.create({
+            data: {
+              moduleId: saved.id,
+              slug: uniqueSlug(
+                endpointSeen,
+                `${endpoint.method} ${endpoint.path}`,
+              ),
+              method: endpoint.method,
+              path: endpoint.path,
+              description: endpoint.description,
+            },
+          });
+        }
+
         await tx.screen.deleteMany({ where: { moduleId: saved.id } });
         const screenSeen = new Set<string>();
         for (const screen of screens ?? []) {
@@ -207,6 +460,21 @@ export class IndexProcessor extends WorkerHost {
       }
     });
   }
+}
+
+/** Reads the scope written by IndexingService.startRebuild. */
+function parseScope(scope: Prisma.JsonValue) {
+  const value = scope as {
+    moduleId?: string;
+    featureId?: string;
+    actor?: string;
+  } | null;
+  if (!value?.moduleId) throw new Error('Rebuild run is missing its scope');
+  return {
+    moduleId: value.moduleId,
+    featureId: value.featureId,
+    actor: value.actor,
+  };
 }
 
 /** First slug for a module name that isn't taken, adding "-x" on collision. */

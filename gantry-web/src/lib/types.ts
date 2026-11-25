@@ -3,7 +3,7 @@
 export type RepoStatus =
   "pending" | "cloning" | "indexing" | "ready" | "failed";
 export type ModuleHealth = "good" | "warning" | "critical" | "unknown";
-export type RunKind = "index" | "change";
+export type RunKind = "index" | "change" | "rebuild";
 export type RunStatus =
   | "queued"
   | "indexing"
@@ -52,11 +52,52 @@ export type Repo = {
 };
 
 export type Feature = {
+  id: string;
+  moduleId: string;
+  slug: string;
   name: string;
   description: string;
   userStories: string[];
+  createdAt: string;
 };
-export type Endpoint = { method: string; path: string; description: string };
+export type Endpoint = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  method: string;
+  path: string;
+  description: string;
+  createdAt: string;
+};
+export type TestResult = {
+  id: string;
+  testCaseId: string;
+  runId: string | null;
+  status: "pass" | "fail" | "skipped" | string;
+  output: string | null;
+  createdAt: string;
+};
+export type TestCase = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  results: TestResult[];
+};
+export type ActivityEntry = {
+  id: string;
+  repoId: string;
+  actor: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+  before: unknown;
+  after: unknown;
+  createdAt: string;
+};
 export type Screen = {
   id: string;
   moduleId: string;
@@ -85,6 +126,7 @@ export type Module = {
   userStories: string[];
   acceptanceCriteria: string[];
   screens?: Screen[];
+  testCases?: TestCase[];
   createdAt: string;
   repo?: Repo;
   runs?: Run[];
@@ -128,6 +170,7 @@ export type Run = {
   moduleId: string | null;
   kind: RunKind;
   prompt: string | null;
+  scope?: { moduleId?: string; featureId?: string; actor?: string } | null;
   status: RunStatus;
   branch: string | null;
   baseSha: string | null;
@@ -190,4 +233,33 @@ export type AuditReport = {
   repoId: string;
   createdAt: string;
   items: AuditItem[];
+};
+
+export type SecuritySeverity = "critical" | "high" | "medium" | "low" | "info";
+
+export type SecurityCategory = "secret" | "sast" | "dependency" | "config";
+
+export type SecurityFinding = {
+  id: string;
+  reportId: string;
+  category: SecurityCategory;
+  severity: SecuritySeverity;
+  title: string;
+  description: string | null;
+  file: string | null;
+  line: number | null;
+  evidence: string | null;
+  recommendation: string | null;
+  createdAt: string;
+};
+
+export type SecurityReport = {
+  id: string;
+  repoId: string;
+  status: "pending" | "scanning" | "completed" | "failed";
+  summary: string | null;
+  scannedSha: string | null;
+  error: string | null;
+  createdAt: string;
+  findings: SecurityFinding[];
 };

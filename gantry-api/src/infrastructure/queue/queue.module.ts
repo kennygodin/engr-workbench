@@ -9,6 +9,7 @@ const queues = BullModule.registerQueue(
   { name: QUEUES.INDEX },
   { name: QUEUES.PIPELINE },
   { name: QUEUES.AUDIT },
+  { name: QUEUES.SECURITY },
 );
 
 @Global()

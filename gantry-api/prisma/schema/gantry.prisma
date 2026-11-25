@@ -20,6 +20,7 @@ enum ModuleHealth {
 enum RunKind {
   index
   change
+  rebuild
 
   @@map("run_kind")
 }
@@ -62,6 +63,26 @@ enum StepStatus {
   @@map("step_status")
 }
 
+/// What kind of security check produced a finding (P7).
+enum SecurityCategory {
+  secret
+  sast
+  dependency
+  config
+
+  @@map("security_category")
+}
+
+enum SecuritySeverity {
+  critical
+  high
+  medium
+  low
+  info
+
+  @@map("security_severity")
+}
+
 /// A GitHub repository Gantry has been connected to.
 model Repo {
   id             String     @id @default(uuid()) @db.Uuid
@@ -99,7 +120,9 @@ model Repo {
   modules Module[]
   runs    Run[]
   auditReports AuditReport[]
+  securityReports SecurityReport[]
   shareLinks   ShareLink[]
+  activityLog  ActivityLog[]
 
   @@map("repos")
 }
@@ -127,6 +150,11 @@ model Module {
   /// Acceptance criteria the module must meet.
   acceptanceCriteria String[] @map("acceptance_criteria")
   screens    Screen[]
+  /// First-class catalog entities. features/endpoints Json stay as snapshots
+  /// for agent prompts and version history until every reader uses these tables.
+  featureEntities Feature[]
+  endpointEntities Endpoint[]
+  testCases TestCase[]
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
@@ -180,6 +208,89 @@ model Screen {
   @@map("screens")
 }
 
+/// A first-class feature of a module, editable without re-indexing (P5).
+model Feature {
+  id          String   @id @default(uuid()) @db.Uuid
+  moduleId    String   @map("module_id") @db.Uuid
+  slug        String
+  name        String
+  description String
+  userStories String[] @map("user_stories")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, slug])
+  @@map("features")
+}
+
+/// A first-class endpoint (HTTP route or frontend page) of a module (P5).
+model Endpoint {
+  id          String   @id @default(uuid()) @db.Uuid
+  moduleId    String   @map("module_id") @db.Uuid
+  slug        String
+  method      String
+  path        String
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, slug])
+  @@map("endpoints")
+}
+
+/// A test case attached to a module, with its observed results (P5).
+model TestCase {
+  id          String   @id @default(uuid()) @db.Uuid
+  moduleId    String   @map("module_id") @db.Uuid
+  slug        String
+  name        String
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module  Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  results TestResult[]
+
+  @@unique([moduleId, slug])
+  @@map("test_cases")
+}
+
+/// One recorded run of a test case.
+model TestResult {
+  id         String   @id @default(uuid()) @db.Uuid
+  testCaseId String   @map("test_case_id") @db.Uuid
+  runId      String?  @map("run_id") @db.Uuid
+  status     String
+  output     String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testCase TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  run      Run?     @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([testCaseId, createdAt])
+  @@map("test_results")
+}
+
+/// Who changed what, when — the catalog activity log (P5).
+model ActivityLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  repoId     String   @map("repo_id") @db.Uuid
+  actor      String
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id") @db.Uuid
+  summary    String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, createdAt])
+  @@map("activity_log")
+}
+
 /// One piece of work: indexing a repo, or one change request through the pipeline.
 model Run {
   id             String    @id @default(uuid()) @db.Uuid
@@ -187,6 +298,8 @@ model Run {
   moduleId       String?   @map("module_id") @db.Uuid
   kind           RunKind
   prompt         String?
+  /// Scope for a rebuild run: { moduleId, featureId? }.
+  scope          Json?
   status         RunStatus @default(queued)
   branch         String?
   worktreePath   String?   @map("worktree_path")
@@ -219,6 +332,7 @@ model Run {
   module Module?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
   steps  RunStep[]
   events RunEvent[]
+  testResults TestResult[]
   approver User?     @relation(fields: [approvedBy], references: [id], onDelete: SetNull)
 
   @@index([repoId, createdAt])
@@ -300,6 +414,43 @@ model AuditItem {
 
   @@unique([reportId, index])
   @@map("audit_items")
+}
+
+/// One static security scan for a repo (P7). status: pending|scanning|completed|failed.
+model SecurityReport {
+  id          String            @id @default(uuid()) @db.Uuid
+  repoId      String            @map("repo_id") @db.Uuid
+  status      String            @default("pending")
+  summary     String?
+  scannedSha  String?           @map("scanned_sha")
+  error       String?
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  findings    SecurityFinding[]
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, createdAt])
+  @@map("security_reports")
+}
+
+/// One finding from a static security scan (P7).
+model SecurityFinding {
+  id            String           @id @default(uuid()) @db.Uuid
+  reportId      String           @map("report_id") @db.Uuid
+  category      SecurityCategory
+  severity      SecuritySeverity
+  title         String
+  description   String?
+  file          String?
+  line          Int?
+  evidence      String?
+  recommendation String?
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report SecurityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId, severity])
+  @@map("security_findings")
 }
 
 /// Public read-only link to a repo catalog export (P4 export/share).
