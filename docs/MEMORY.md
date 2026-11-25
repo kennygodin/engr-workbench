@@ -157,9 +157,12 @@ test cases/results as entities.
 
 ## 4. Structural blockers
 
-1. **Destructive indexing.** `index.processor.ts` does `deleteMany` then recreate on every re-index.
-   This destroys versioning, edit history, run links, and the audit re-run/compare story.
-   Fix: upsert by slug + soft-delete + `ModuleVersion`.
+1. ✅ **Destructive indexing — FIXED.** Modules now upsert by slug and every re-index
+   records a `ModuleVersion` row; modules the index stops mentioning are soft-deleted
+   (`Module.isDeleted`) instead of destroyed. Smoke: re-index of
+   `kennygodin/youtube-clone` left the previous modules soft-deleted and created new
+   active modules at `version 1`; a second re-index added more `module_versions` rows.
+   `saveIndex` rewritten in `index.processor.ts` (interactive `$transaction`).
 2. **Catalog is JSON blobs.** `Module.features` / `Module.endpoints` are `Json`. Cannot edit a
    user story, attach acceptance criteria, track a screen, or version a feature.
    Fix: first-class `Feature`, `UserStory`, `AcceptanceCriterion`, `Screen`, `Endpoint`,
