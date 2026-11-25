@@ -7,7 +7,13 @@ import {
 } from '../../infrastructure/queue/queue.constants';
 import { PipelineService } from './pipeline.service';
 
-@Processor(QUEUES.PIPELINE, { concurrency: 2, lockDuration: 60_000 })
+/** OpenCode pays a process startup per step, so keep the pipeline single-lane with it. */
+const pipelineConcurrency = process.env.AGENT_DRIVER === 'claude' ? 2 : 1;
+
+@Processor(QUEUES.PIPELINE, {
+  concurrency: pipelineConcurrency,
+  lockDuration: 60_000,
+})
 export class PipelineProcessor extends WorkerHost {
   constructor(private readonly pipeline: PipelineService) {
     super();

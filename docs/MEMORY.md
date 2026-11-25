@@ -11,9 +11,8 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **Implement the OpenCode free-model adapter** (see §6). This unblocks all agent work.
-2. **Build P1 — Audit & Readiness Dashboard** (see §5).
-3. **Build P2 — cheap headline wins** (see §5).
+1. **Build P1 — Audit & Readiness Dashboard** (see §5).
+2. **Build P2 — cheap headline wins** (see §5).
 
 **Adapter implementation checklist:**
 
@@ -214,11 +213,10 @@ JSON-lines output at `cost: 0`. No new signup, no API key.
 ```
 AGENT_DRIVER=opencode
 OPENCODE_BIN=opencode
-OPENCODE_MODEL_INDEX=opencode/deepseek-v4.1-flash-free
-OPENCODE_MODEL_PLAN=opencode/tidepool-alpha-free
-OPENCODE_MODEL_MAKER=opencode/deepseek-v4.1-flash-free
-OPENCODE_MODEL_CHECKER=opencode/tidepool-alpha-free
-OPENCODE_MODEL_AUDIT=opencode/tidepool-alpha-free
+AGENT_MODEL_INDEX=opencode/deepseek-v4.1-flash-free
+AGENT_MODEL_PLAN=opencode/tidepool-alpha-free
+AGENT_MODEL_MAKER=opencode/deepseek-v4.1-flash-free
+AGENT_MODEL_CHECKER=opencode/tidepool-alpha-free
 ```
 
 Caveats: no native JSON-schema output (prompt + parse + Zod); ~2–5s process startup per
@@ -257,5 +255,21 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   models (`$0`), not the Claude Pro login — that quota is reserved for the user's work.
 - Verified the adapter approach: `opencode run --format json --auto` works, emits JSON-lines,
   handles tools, reports `cost: 0`. OpenCode v2.4.1.
-- Next (fresh session): implement `opencode.adapter.ts`, then P1 Audit & Readiness Dashboard.
-  Full checklist is in §0 "Resume here".
+- **2026-11-25 (adapter implemented):** added `gantry-api/src/modules/agents/opencode.adapter.ts`
+  implementing `AgentAdapter`. It spawns `opencode run --model <model> --agent <agent>
+  --format json --auto <prompt>` with the step's worktree/clone as `cwd`, maps `text` →
+  `{ type: 'text', message }`, `tool_use` → `{ type: 'tool', message, data: { tool } }`
+  (`part.tool` + `part.state.input`), `step_start` → ignore, accumulates `step_finish`
+  `cost`/tokens, and returns `numTurns` as the step count. Structured steps append the
+  JSON schema to the prompt, take the final text, strip ```json fences, `JSON.parse`,
+  validate with the Zod schemas (`indexSchema`, `planSchema`, `checkerSchema`), and retry
+  once with the parse error appended on failure. OpenCode agents: `plan` (read-only) for
+  index/plan/checker, `build` for maker.
+- Added `AGENT_DRIVER=opencode|claude` (default `opencode`) + per-role model vars
+  (`AGENT_MODEL_INDEX/PLAN/MAKER/CHECKER`) to `gantry.config.ts` + `env.validation.ts`;
+  `AgentsModule` selects the adapter (`useFactory`), the Claude adapter stays as a fallback.
+- Pipeline worker concurrency is now 1 for the OpenCode driver
+  (`pipeline.processor.ts`). Updated `gantry-api/.env.example`.
+- Smoke-tested the adapter end-to-end (temp script, since deleted): maker role ran and
+  streamed text; plan role produced `planSchema`-valid structured output.
+- Worktree: `gantry/opencode-adapter` (/Users/apple/Documents/Projects/gantry-opencode-adapter).

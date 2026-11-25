@@ -14,7 +14,17 @@ export const gantryConfig = registerAs('gantry', () => {
     dataDir,
     reposDir: resolve(dataDir, 'repos'),
     worktreesDir: resolve(dataDir, 'worktrees'),
+    agentDriver: process.env.AGENT_DRIVER ?? 'opencode',
     agentModel: process.env.AGENT_MODEL ?? 'claude-opus-5-5',
+    agentModelIndex:
+      process.env.AGENT_MODEL_INDEX ?? 'opencode/deepseek-v4.1-flash-free',
+    agentModelPlan:
+      process.env.AGENT_MODEL_PLAN ?? 'opencode/tidepool-alpha-free',
+    agentModelMaker:
+      process.env.AGENT_MODEL_MAKER ?? 'opencode/deepseek-v4.1-flash-free',
+    agentModelChecker:
+      process.env.AGENT_MODEL_CHECKER ?? 'opencode/tidepool-alpha-free',
+    opencodeBin: process.env.OPENCODE_BIN ?? 'opencode',
     agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
     agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
     agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
