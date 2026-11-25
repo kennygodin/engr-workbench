@@ -49,6 +49,7 @@ enum StepRole {
   checker
   verify
   pr
+  deploy
 
   @@map("step_role")
 }
@@ -75,6 +76,12 @@ model Repo {
   installCommand String?    @map("install_command")
   buildCommand   String?    @map("build_command")
   testCommand    String?    @map("test_command")
+  /// Runs after the PR is opened; recorded on the repo as lastDeploy*.
+  deployCommand    String?    @map("deploy_command")
+  deployEnvironment String?  @map("deploy_environment")
+  lastDeployAt     DateTime?  @map("last_deploy_at") @db.Timestamptz(3)
+  lastDeployStatus String?    @map("last_deploy_status")
+  lastDeployOutput String?    @map("last_deploy_output")
   lastIndexedSha String?    @map("last_indexed_sha")
   lastIndexedAt  DateTime?  @map("last_indexed_at") @db.Timestamptz(3)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)

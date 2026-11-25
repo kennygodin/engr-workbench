@@ -71,7 +71,11 @@ export function useReindexRepo(id: string) {
 
 export type RunConfig = Pick<
   Repo,
-  "installCommand" | "buildCommand" | "testCommand"
+  | "installCommand"
+  | "buildCommand"
+  | "testCommand"
+  | "deployCommand"
+  | "deployEnvironment"
 >;
 
 export function useUpdateRunConfig(id: string) {

@@ -243,6 +243,8 @@ function RunConfigForm({ repo }: { repo: Repo }) {
     installCommand: repo.installCommand,
     buildCommand: repo.buildCommand,
     testCommand: repo.testCommand,
+    deployCommand: repo.deployCommand,
+    deployEnvironment: repo.deployEnvironment,
   });
   const field = (key: keyof RunConfig, label: string, hint: string) => (
     <div className="flex flex-col gap-1.5">
@@ -281,6 +283,16 @@ function RunConfigForm({ repo }: { repo: Repo }) {
         "testCommand",
         "Test",
         "Must exit 0 for a change to pass verification",
+      )}
+      {field(
+        "deployCommand",
+        "Deploy command",
+        "Runs after the PR is opened, e.g. gh api repos/:owner/:repo/deployments",
+      )}
+      {field(
+        "deployEnvironment",
+        "Deploy environment",
+        "e.g. production or staging, recorded with the deploy",
       )}
       <div>
         <Button type="submit" disabled={update.isPending}>

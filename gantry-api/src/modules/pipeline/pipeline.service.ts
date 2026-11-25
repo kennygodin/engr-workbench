@@ -31,6 +31,7 @@ type RunWithContext = Run & { repo: Repo; module: Module | null };
 
 const MAX_DIFF_FOR_REVIEW = 60_000;
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
+const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
 class Cancelled extends Error {}
 
@@ -217,6 +218,36 @@ export class PipelineService {
       );
       await this.state.finishStep(runId, step.id, { ok: true, summary: url });
       await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
+      await this.deploy(run, run.worktreePath ?? '');
+    });
+  }
+
+  /** Runs the repo's deployCommand (if any) in the run's worktree and records the result on the repo. */
+  private async deploy(run: RunWithContext, worktree: string) {
+    const command = run.repo.deployCommand;
+    if (!command) return;
+    const step = await this.state.startStep(run.id, 'deploy');
+    const log = (message: string) =>
+      void this.events.emit(run.id, { type: 'log', message });
+    log(`$ ${command}`);
+    const result = await this.workspaces.runShell(
+      worktree,
+      command,
+      log,
+      DEPLOY_TIMEOUT_MS,
+    );
+    const output = (result.stdout + result.stderr).trim();
+    await this.prisma.repo.update({
+      where: { id: run.repo.id },
+      data: {
+        lastDeployAt: new Date(),
+        lastDeployStatus: result.code === 0 ? 'ok' : 'failed',
+        lastDeployOutput: tail(output, 2_000),
+      },
+    });
+    await this.state.finishStep(run.id, step.id, {
+      ok: result.code === 0,
+      summary: `$ ${command.slice(0, 100)} ${result.code === 0 ? 'ok' : 'failed'}`,
     });
   }
 

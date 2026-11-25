@@ -18,7 +18,14 @@ export type RunStatus =
   | "completed"
   | "failed"
   | "cancelled";
-export type StepRole = "index" | "plan" | "maker" | "checker" | "verify" | "pr";
+export type StepRole =
+  | "index"
+  | "plan"
+  | "maker"
+  | "checker"
+  | "verify"
+  | "pr"
+  | "deploy";
 export type StepStatus = "running" | "succeeded" | "failed";
 
 export type Repo = {
@@ -33,6 +40,8 @@ export type Repo = {
   installCommand: string | null;
   buildCommand: string | null;
   testCommand: string | null;
+  deployCommand: string | null;
+  deployEnvironment: string | null;
   lastIndexedSha: string | null;
   lastIndexedAt: string | null;
   createdAt: string;

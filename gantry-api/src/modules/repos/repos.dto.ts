@@ -34,4 +34,16 @@ export class UpdateRepoDto {
   @IsString()
   @MaxLength(500)
   testCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  deployCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(100)
+  deployEnvironment?: string | null;
 }

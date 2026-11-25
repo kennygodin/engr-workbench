@@ -176,6 +176,9 @@ test cases/results as entities.
 **P2 — cheap headline wins**
 - Slack webhook notifications on awaiting-approval / failed / PR-opened. ✅ (`modules/notifications/`,
   hooked into `RunStateService.setStatus`; enable with `SLACK_WEBHOOK_URL`)
+- Deploy step: per-repo `deployCommand` + environment; run after approval; record result. ✅
+  (`Repo.deployCommand`/`deployEnvironment` + `lastDeployAt`/`lastDeployStatus`/`lastDeployOutput`;
+  `PipelineService.deploy` runs after `openPr` in the run's worktree; `StepRole.deploy` step)
 - Deploy step: per-repo `deployCommand` + environment; run after approval; record result.
 - Bulk repo import via `gh repo list`.
 - Per-repo health check (configurable URL/command).
@@ -248,6 +251,16 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P2 — deploy step, second cheap win)
+- `Repo` gains `deployCommand`, `deployEnvironment`, `lastDeployAt`, `lastDeployStatus`,
+  `lastDeployOutput` (+ migration `20261125213000_add_repo_deploy_fields`, `StepRole.deploy`).
+- `PipelineService.deploy(run, worktree)` — runs `run.repo.deployCommand` in the worktree via
+  `runShell` (10 min timeout), records status/output on the repo, emits a `deploy` step;
+  called from `openPr` after the PR opens.
+- Web: `RepoDetailPage` "Run config" form gets "Deploy command" + "Deploy environment" fields
+  (`RunConfig` in `repos/api.ts`, `lib/types.ts` `Repo` + `StepRole`).
+- `format`/`lint`/`typecheck` clean (API + Web).
 
 ### 2026-11-25 (P2 — Slack webhooks, first cheap win)
 - New `modules/notifications/`: `NotificationsService` — Slack POST via `fetch` on
