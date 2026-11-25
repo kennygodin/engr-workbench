@@ -271,6 +271,7 @@ export type AuditItem = {
 export type AuditReport = {
   id: string;
   repoId: string;
+  summary: string | null;
   createdAt: string;
   items: AuditItem[];
 };

@@ -41,6 +41,10 @@ export function AuditPage() {
             10,
         ) / 10
       : null;
+  const counts = items.reduce<Record<string, number>>((acc, item) => {
+    acc[item.status] = (acc[item.status] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <>
@@ -58,6 +62,28 @@ export function AuditPage() {
               <span className="flex items-center gap-1">
                 <span className="font-semibold tabular-nums">{avg}/100</span>
                 average · {items.length} rows
+              </span>
+            ) : null}
+            {items.length > 0 ? (
+              <span className="flex items-center gap-2">
+                {counts.good ? (
+                  <span className="text-emerald-600">{counts.good} good</span>
+                ) : null}
+                {counts.warning ? (
+                  <span className="text-amber-600">
+                    {counts.warning} warning
+                  </span>
+                ) : null}
+                {counts.critical ? (
+                  <span className="text-red-600">
+                    {counts.critical} critical
+                  </span>
+                ) : null}
+                {counts.unknown ? (
+                  <span className="text-muted-foreground">
+                    {counts.unknown} unknown
+                  </span>
+                ) : null}
               </span>
             ) : null}
             <span>Last audit {timeAgo(report?.createdAt ?? null)}</span>
@@ -90,6 +116,13 @@ export function AuditPage() {
           </Alert>
         )}
 
+        {report?.summary ? (
+          <div className="text-muted-foreground flex items-center gap-2 text-sm">
+            <span className="bg-foreground/80 h-1.5 w-1.5 rounded-full" />
+            {report.summary}
+          </div>
+        ) : null}
+
         {items.length > 0 ? (
           <div className="border">
             <Table>
@@ -112,10 +145,10 @@ export function AuditPage() {
         ) : (
           <EmptyState
             icon={<RiStackLine />}
-            title={report ? "No rows yet" : "No audit yet"}
+            title={report ? "Audit running" : "No audit yet"}
             description={
               report
-                ? "Run the audit again after your changes are merged."
+                ? "The scorecard is being generated. This page refreshes automatically."
                 : "Run an audit to score the repo's readiness."
             }
           />
