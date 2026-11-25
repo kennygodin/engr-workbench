@@ -8,8 +8,9 @@ import { EventsModule } from './modules/events';
 import { IndexingWorkerModule } from './modules/indexing';
 import { PipelineWorkerModule } from './modules/pipeline';
 import { AuditWorkerModule } from './modules/audit';
+import { SecurityWorkerModule } from './modules/security';
 
-/** Worker process (no HTTP): indexing, the change pipeline, and audits. */
+/** Worker process (no HTTP): indexing, the change pipeline, audits and security scans. */
 @Module({
   imports: [
     RootConfigModule,
@@ -21,6 +22,7 @@ import { AuditWorkerModule } from './modules/audit';
     IndexingWorkerModule,
     PipelineWorkerModule,
     AuditWorkerModule,
+    SecurityWorkerModule,
   ],
 })
 export class WorkerModule {}

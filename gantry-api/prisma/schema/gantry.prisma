@@ -63,6 +63,26 @@ enum StepStatus {
   @@map("step_status")
 }
 
+/// What kind of security check produced a finding (P7).
+enum SecurityCategory {
+  secret
+  sast
+  dependency
+  config
+
+  @@map("security_category")
+}
+
+enum SecuritySeverity {
+  critical
+  high
+  medium
+  low
+  info
+
+  @@map("security_severity")
+}
+
 /// A GitHub repository Gantry has been connected to.
 model Repo {
   id             String     @id @default(uuid()) @db.Uuid
@@ -100,6 +120,7 @@ model Repo {
   modules Module[]
   runs    Run[]
   auditReports AuditReport[]
+  securityReports SecurityReport[]
   shareLinks   ShareLink[]
   activityLog  ActivityLog[]
 
@@ -393,6 +414,43 @@ model AuditItem {
 
   @@unique([reportId, index])
   @@map("audit_items")
+}
+
+/// One static security scan for a repo (P7). status: pending|scanning|completed|failed.
+model SecurityReport {
+  id          String            @id @default(uuid()) @db.Uuid
+  repoId      String            @map("repo_id") @db.Uuid
+  status      String            @default("pending")
+  summary     String?
+  scannedSha  String?           @map("scanned_sha")
+  error       String?
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  findings    SecurityFinding[]
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, createdAt])
+  @@map("security_reports")
+}
+
+/// One finding from a static security scan (P7).
+model SecurityFinding {
+  id            String           @id @default(uuid()) @db.Uuid
+  reportId      String           @map("report_id") @db.Uuid
+  category      SecurityCategory
+  severity      SecuritySeverity
+  title         String
+  description   String?
+  file          String?
+  line          Int?
+  evidence      String?
+  recommendation String?
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report SecurityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId, severity])
+  @@map("security_findings")
 }
 
 /// Public read-only link to a repo catalog export (P4 export/share).

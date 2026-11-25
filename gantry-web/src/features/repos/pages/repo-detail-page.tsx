@@ -35,6 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { useModules } from "@/features/modules/api";
 import { AuditPage } from "@/features/audit/pages/audit-page";
+import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
 import { shortSha, timeAgo } from "@/lib/format";
@@ -171,6 +172,7 @@ export function RepoDetailPage() {
             </TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="audit">Audit</TabsTrigger>
+            <TabsTrigger value="security">Security</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="config">Run config</TabsTrigger>
           </TabsList>
@@ -268,6 +270,10 @@ export function RepoDetailPage() {
 
           <TabsContent value="audit" className="pt-4">
             <AuditPage />
+          </TabsContent>
+
+          <TabsContent value="security" className="pt-4">
+            <SecurityPage />
           </TabsContent>
 
           <TabsContent value="activity" className="pt-4">

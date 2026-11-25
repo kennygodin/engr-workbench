@@ -11,10 +11,11 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P6 — scoped rebuild: done** (see §5/§8). A `rebuild` run re-reads the code for one
-   module or one feature, writes a new `ModuleVersion`, and logs the action. Next milestone
-   (P7): security scanning (SAST/secret/dependency checks). Still open: the 22-row audit
-   generation on free models (OpenCode free-limit hit during the P1 smoke).
+1. **P7 — static security scanning: done** (see §5/§8). Deterministic secret/SAST/dependency/
+   config scan on a repo clone, with findings, severity, "Assist to implement" via the change
+   pipeline, and activity logging. Next milestone (P8): deploy UI + per-version diff + inline
+   story/criterion editing. Still open: the 22-row audit generation on free models (OpenCode
+   free-limit hit during the P1 smoke).
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -114,7 +115,7 @@ Legend: Done / Partial / Missing.
 | 6 | Human maker/checker | Partial | Approval gates, but one person, no roles/four-eyes, no `approvedBy` |
 | 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes |
 | 8 | Alerts | Missing | No alert rules/channels |
-| 9 | Security | Partial | Guardrails only; no SAST/secret/dependency scanning |
+| 9 | Security | Partial | Guardrails + deterministic static scan (P7); no runtime/WAF or CI gating |
 | 10 | Health check | Partial | `/health` (infra) + per-repo URL/command checks |
 
 ### Backend — systems needing update
@@ -132,7 +133,7 @@ Legend: Done / Partial / Missing.
 | 10 | Deployment | Partial | Post-PR `deployCommand` + recorded result |
 | 11 | Live | Partial | Preview environment per change run |
 | 12 | Maker/checker | Done (AI) / Partial (human) | — |
-| 13 | Security | Partial | — |
+| 13 | Security | Partial | Static scan + assist implemented (P7); runtime checks still missing |
 
 ### Backend — new systems / features / projects
 | # | Item | Status |
@@ -145,7 +146,7 @@ Legend: Done / Partial / Missing.
 | 6 | Third-party API registry | Missing (endpoints not classified) |
 | 7 | Detailed requirements | Missing |
 | 8–10 | Build / test / integrate | Partial |
-| 11 | Preview + security checks | Partial (preview done; no SAST yet) |
+| 11 | Preview + security checks | Partial (preview + static scan done; no scan gate in CI yet) |
 | 12 | Deployment | Partial |
 
 ### 22-row audit dashboard
@@ -153,10 +154,11 @@ Legend: Done / Partial / Missing.
 No scores, recommendations, assist, or re-run.
 
 ### Frontend assistant
-~65%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
+~75%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints
 and test cases are editable, module/feature rebuild is one click, results and an actor/time
-activity log are shown, plus version counts, preview, export/share (P4). Missing: deploy UI,
-per-version diff, inline story/criterion editing.
+activity log are shown, plus version counts, preview, export/share (P4) and a security scan
+page with severity filters and assist (P7). Missing: deploy UI, per-version diff, inline
+story/criterion editing.
 
 ## 4. Structural blockers
 
@@ -250,6 +252,28 @@ per-version diff, inline story/criterion editing.
   old code and the OpenCode free-limit is still in effect.
 - Next: P7 security scanning.
 
+**P7 — static security scanning (complete 2026-11-25):**
+- Prisma: `SecurityCategory` / `SecuritySeverity` enums, `SecurityReport` (status/summary/
+  scannedSha/error) and `SecurityFinding` (category/severity/title/file/line/evidence/
+  recommendation), migration `20261125235500_add_security_reports_and_findings`.
+- Deterministic, read-only scanner (`security.rules.ts`): hard-coded AWS/GitHub/Google/Slack
+  keys and credential literals (incl. `.env`), SAST sinks (`eval`, `new Function`, SQL/shell
+  interpolation, `shell: true`, `innerHTML`, `document.write`), dependency hygiene (lockfile,
+  wildcard versions) and config (missing `.gitignore`, unignored `.env`, no CI workflow).
+  Skips `node_modules`/build dirs and large/binary files; caps at 200 findings. **No AI or
+  network**, so it works while the free models are rate-limited.
+- `POST /repos/:id/security` creates a report and enqueues `QUEUES.SECURITY`; the worker scans
+  the clone, saves findings, records `scannedSha` and logs `security.scan_completed` activity.
+  `GET /repos/:id/security` polls the latest report; `POST /repos/:id/security/assist` turns a
+  finding into a normal change run.
+- Web: `/repos/:repoId/security` page with severity/category filters, per-finding evidence and
+  "Assist to implement"; Security tab on the repo detail page.
+- Smoke (API :4101 + fresh worker): scan of `kennygodin/youtube-clone` went
+  pending → scanning → completed in ~6s with 1 correct low finding (missing `.gitignore`);
+  assist returned 201 and the activity row was written. All smoke rows removed afterwards.
+- Decision: scanning stays deterministic; AI is only used *after* a scan, via the existing
+  change pipeline, to implement a fix. Next: P8 deploy UI + per-version diff + inline editing.
+
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
 health green → re-run audit → score up.
@@ -308,12 +332,25 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Only two unit tests in Gantry itself (P5 catalog slugs) — no pipeline/API integration tests
-  yet, so "auto testing" still means the product's per-change verify step, not Gantry's CI.
+- Eight unit tests in Gantry itself (P5 catalog slugs, P7 security rules) — no pipeline/API
+  integration tests yet, so "auto testing" still means the product's per-change verify step,
+  not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P7 complete — static security scanning)
+- Committed P6 on `gantry/catalog-activity` as `4fdfebb` (no PR, no AI attribution).
+- Added `modules/security/`: pure `security.rules.ts` scanner + six unit tests, DTO,
+  controller, service, BullMQ processor and API/worker modules. Added `QUEUES.SECURITY` and
+  wired `SecurityModule` / `SecurityWorkerModule` into `AppModule` / `WorkerModule`.
+- Migration applied to the dev DB and Prisma client regenerated; API `bun run check` (8 tests)
+  and Web format/typecheck/build clean.
+- Web: `features/security/` hooks + page, route `/repos/:repoId/security`, and a Security tab
+  on the repo detail page. Types added to `lib/types.ts`.
+- Real smoke with a fresh API/worker on port 4101 verified the full queue → scan → persist →
+  activity flow and the assist endpoint; temporary run/report/findings/activity rows removed.
 
 ### 2026-11-25 (P6 complete — scoped module/feature rebuild)
 - Committed P5 on `gantry/catalog-activity` as `afa2089` (no PR, no AI attribution).

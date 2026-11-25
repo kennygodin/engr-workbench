@@ -11,6 +11,7 @@ import { GithubModule } from './modules/github';
 import { HealthModule } from './modules/health/health.module';
 import { IndexingModule } from './modules/indexing';
 import { AuditModule } from './modules/audit';
+import { SecurityModule } from './modules/security';
 import { CatalogModule } from './modules/catalog';
 import { ActivityModule } from './modules/activity';
 import { ReposModule } from './modules/repos';
@@ -33,6 +34,7 @@ import { RunsModule } from './modules/runs';
     ReposModule,
     IndexingModule,
     AuditModule,
+    SecurityModule,
     CatalogModule,
     ActivityModule,
     RunsModule,

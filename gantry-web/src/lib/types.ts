@@ -234,3 +234,32 @@ export type AuditReport = {
   createdAt: string;
   items: AuditItem[];
 };
+
+export type SecuritySeverity = "critical" | "high" | "medium" | "low" | "info";
+
+export type SecurityCategory = "secret" | "sast" | "dependency" | "config";
+
+export type SecurityFinding = {
+  id: string;
+  reportId: string;
+  category: SecurityCategory;
+  severity: SecuritySeverity;
+  title: string;
+  description: string | null;
+  file: string | null;
+  line: number | null;
+  evidence: string | null;
+  recommendation: string | null;
+  createdAt: string;
+};
+
+export type SecurityReport = {
+  id: string;
+  repoId: string;
+  status: "pending" | "scanning" | "completed" | "failed";
+  summary: string | null;
+  scannedSha: string | null;
+  error: string | null;
+  createdAt: string;
+  findings: SecurityFinding[];
+};
