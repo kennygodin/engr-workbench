@@ -63,6 +63,12 @@ export class ReposController {
     return this.repos.checkHealth(id);
   }
 
+  /** Deploys the latest clone with the repo's deployCommand (P8). */
+  @Post(':id/deploy')
+  deploy(@Param('id', ParseUUIDPipe) id: string) {
+    return this.repos.deploy(id);
+  }
+
   /** Download the catalog as JSON (default) or Markdown (P4 export/share). */
   @Get(':id/export')
   async export(

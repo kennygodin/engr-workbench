@@ -18,6 +18,7 @@ import {
   RecordTestResultDto,
   UpdateEndpointDto,
   UpdateFeatureDto,
+  UpdateModuleDto,
   UpdateTestCaseDto,
 } from './catalog.dto';
 
@@ -25,6 +26,29 @@ import {
 @Controller()
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
+
+  /** Inline edit of a module's own user stories / acceptance criteria (P8). */
+  @Patch('modules/:id')
+  updateModule(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateModuleDto,
+  ) {
+    return this.catalog.updateModule(id, dto);
+  }
+
+  @Get('modules/:id/versions')
+  listVersions(@Param('id', ParseUUIDPipe) id: string) {
+    return this.catalog.listVersions(id);
+  }
+
+  @Get('modules/:id/versions/diff')
+  diffVersions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('from', ParseIntPipe) from: number,
+    @Query('to', ParseIntPipe) to: number,
+  ) {
+    return this.catalog.diffVersions(id, from, to);
+  }
 
   @Post('modules/:id/rebuild')
   rebuildModule(

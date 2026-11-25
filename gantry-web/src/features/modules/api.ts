@@ -4,9 +4,11 @@ import type {
   Endpoint,
   Feature,
   Module,
+  ModuleVersion,
   Run,
   TestCase,
   TestResult,
+  VersionDiff,
 } from "@/lib/types";
 
 export function useModules(repoId: string) {
@@ -39,6 +41,44 @@ function useCatalogMutation<TResult, TVars extends EntityInput>(
       void queryClient.invalidateQueries({ queryKey: ["modules", moduleId] });
       void queryClient.invalidateQueries({ queryKey: ["repos"] });
     },
+  });
+}
+
+/** Inline edit of a module's own stories / acceptance criteria (P8). */
+export function useUpdateModule(repoId: string, moduleId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      userStories?: string[];
+      acceptanceCriteria?: string[];
+      actor?: string;
+    }) => api.patch<Module>(`/modules/${moduleId}`, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["modules", moduleId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["repos", repoId, "activity"],
+      });
+    },
+  });
+}
+
+/** All indexed snapshots for a module, oldest first (P8). */
+export function useModuleVersions(moduleId: string) {
+  return useQuery({
+    queryKey: ["modules", moduleId, "versions"],
+    queryFn: () => api.get<ModuleVersion[]>(`/modules/${moduleId}/versions`),
+  });
+}
+
+/** Read-only diff between two indexed versions (P8). */
+export function useVersionDiff(moduleId: string, from?: number, to?: number) {
+  return useQuery({
+    queryKey: ["modules", moduleId, "versions", "diff", from, to],
+    queryFn: () =>
+      api.get<VersionDiff>(
+        `/modules/${moduleId}/versions/diff?from=${from}&to=${to}`,
+      ),
+    enabled: from !== undefined && to !== undefined && from !== to,
   });
 }
 

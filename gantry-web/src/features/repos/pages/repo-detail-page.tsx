@@ -19,7 +19,15 @@ import {
   RepoStatusBadge,
 } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -41,6 +49,7 @@ import { useRuns } from "@/features/runs/api";
 import { shortSha, timeAgo } from "@/lib/format";
 import type { ModuleHealth, Repo } from "@/lib/types";
 import {
+  useDeployRepo,
   useReindexRepo,
   useRepo,
   useShareRepo,
@@ -173,6 +182,7 @@ export function RepoDetailPage() {
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="security">Security</TabsTrigger>
+            <TabsTrigger value="deploy">Deploy</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="config">Run config</TabsTrigger>
           </TabsList>
@@ -276,6 +286,10 @@ export function RepoDetailPage() {
             <SecurityPage />
           </TabsContent>
 
+          <TabsContent value="deploy" className="pt-4">
+            <DeployPanel repo={data} />
+          </TabsContent>
+
           <TabsContent value="activity" className="pt-4">
             <ActivityList repoId={data.id} />
           </TabsContent>
@@ -286,6 +300,70 @@ export function RepoDetailPage() {
         </Tabs>
       </div>
     </>
+  );
+}
+
+/** Manual deploy with the repo's configured command (P8). */
+function DeployPanel({ repo }: { repo: Repo }) {
+  const deploy = useDeployRepo(repo.id);
+  const status = repo.lastDeployStatus;
+
+  return (
+    <Card className="max-w-xl">
+      <CardHeader>
+        <CardTitle>Deploy</CardTitle>
+        <CardDescription>
+          Runs the deploy command from the repo&apos;s clone and records the
+          result. Set the command under &quot;Run config&quot;.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <code className="text-xs break-all">
+          {repo.deployCommand ?? "No deploy command configured"}
+        </code>
+        <div className="text-muted-foreground flex items-center gap-2 text-xs">
+          {status ? (
+            <>
+              <Badge
+                variant={
+                  status === "ok"
+                    ? "default"
+                    : status === "running"
+                      ? "warning"
+                      : "destructive"
+                }
+              >
+                {status}
+              </Badge>
+              {repo.deployEnvironment && (
+                <Badge variant="outline">{repo.deployEnvironment}</Badge>
+              )}
+              {repo.lastDeployAt && <span>{timeAgo(repo.lastDeployAt)}</span>}
+            </>
+          ) : (
+            <span>Never deployed</span>
+          )}
+        </div>
+        {repo.lastDeployOutput && (
+          <pre className="bg-muted max-h-48 overflow-auto rounded p-2 font-mono text-[10px] whitespace-pre-wrap">
+            {repo.lastDeployOutput}
+          </pre>
+        )}
+        <Button
+          className="self-start"
+          disabled={!repo.deployCommand || deploy.isPending}
+          onClick={() =>
+            deploy.mutate(undefined, {
+              onSuccess: () => toast.success("Deploy finished"),
+              onError: (error) => toast.error(error.message),
+            })
+          }
+        >
+          {deploy.isPending ? <Spinner /> : null}
+          Deploy now
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
