@@ -10,14 +10,15 @@ tokens on Gantry runs — the user is reserving that quota for their own work. T
 must move to free models.
 
 **Next task: P20 — Gantry CI + integration tests.** P18 is implemented in
-`gantry/api-registry` from `origin/main` at `9247c43` (the P17 merge; see §8); committed and
-pushed, with no PR opened. Every remaining gap is numbered **P11–P20 in §9**; do not invent new
+`gantry/api-registry` from `origin/main` at `9247c43` (the P17 merge; see §8); committed,
+pushed and opened as PR #12 after approval. Every remaining gap is numbered **P11–P20 in §9**;
+do not invent new
 P numbers, add them to §9 instead. P19 (full login) is optional for the demo.
 
 **P18 — third-party API registry: implemented in `gantry/api-registry`** (see §8). Endpoints
 are classified internal vs consumed third-party and link to repo-scoped provider rows carrying
 auth, owner and docs; deterministic suggestions can be applied by a person, and registry fields
-survive re-indexing. Committed and pushed; no PR opened without approval.
+survive re-indexing. Committed and pushed, then opened as PR #12 after approval.
 
 **P17 — structured editing: done in `gantry/structured-editing`** (see §8). First-class
 `Story`/`Criterion` rows with a module editor, a structured function-update path, and in-place
@@ -469,7 +470,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ### 2026-11-26 (P18 complete — third-party API registry)
 
 - Branch `gantry/api-registry` from `origin/main` at `9247c43` (merged P17/PR #11); local
-  `main` was not touched, no AI attribution, no PR opened, and no default-branch writes.
+  `main` was not touched, no AI attribution, no default-branch writes, and PR #12 was opened
+  only after explicit approval.
 - Pure policy + 11 tests in `modules/api-registry/api-registry.policy.ts`: known-provider
   catalogue with auth/docs defaults, deterministic internal vs third-party classification from
   route text, provider slug/auth helpers, registry summary counts, and preservation of a
@@ -1010,7 +1012,7 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P15 (done)** | Autonomous resolution                                       | Delivered in `gantry/autonomous-resolution`: signal-derived recommendations, opt-in bounded extra maker attempts with turn/cost/time caps and telemetry, and a human-only PR gate (distinct checker/admin, no override, no default branch). Committed and pushed; opened as PR #9.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; opened as PR #10 after approval.                                    | new #1/#3/#7                                                          |
 | **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
-| **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; no PR opened.                                                                                                   | new #6                                                                |
+| **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; opened as PR #12 after approval.                                                                                                   | new #6                                                                |
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
