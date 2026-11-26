@@ -374,7 +374,7 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ## 8. Progress log
 
 ### 2026-11-25 (P9 complete — deterministic 22-row audit scorecard)
-- Branch `gantry/audit-scorecard` from `main`; P9 uncommitted at this checkpoint.
+- Branch `gantry/audit-scorecard` from `main`; P9 landed via PR #3 (commit `242dd6e`).
 - API: new `audit.rules.ts` (static engine) + 4 unit tests; `AuditService.runReport` now calls
   it instead of the model, persists `summary`, and drops the `AGENT_ADAPTER` injection;
   `AuditModule` drops `AgentsModule`; `AuditReport.summary` migration + Prisma regenerate.
