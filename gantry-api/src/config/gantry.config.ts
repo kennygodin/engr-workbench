@@ -28,6 +28,8 @@ export const gantryConfig = registerAs('gantry', () => {
       process.env.AGENT_MODEL_AUDIT ?? 'opencode/tidepool-alpha-free',
     opencodeBin: process.env.OPENCODE_BIN ?? 'opencode',
     slackWebhookUrl: process.env.SLACK_WEBHOOK_URL,
+    /** P19: only this flag allows the audited four-eyes override. */
+    authDemoMode: process.env.AUTH_DEMO_MODE === 'true',
     securityGateMinSeverity:
       process.env.SECURITY_GATE_MIN_SEVERITY ?? 'critical',
     securityGateRequireScan: process.env.SECURITY_GATE_REQUIRE_SCAN === 'true',

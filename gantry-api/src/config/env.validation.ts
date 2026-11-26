@@ -9,6 +9,10 @@ const envSchema = Joi.object({
     .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace')
     .default('info'),
   SWAGGER_ENABLED: Joi.boolean().default(false),
+  /** P19: accounts are seeded from this JSON array; passwords never live in the repo. */
+  AUTH_BOOTSTRAP_USERS: Joi.string().allow('').optional(),
+  /** P19: audited four-eyes overrides are only available when explicitly enabled. */
+  AUTH_DEMO_MODE: Joi.boolean().default(false),
   DATABASE_URL: Joi.string()
     .uri({ scheme: ['postgresql', 'postgres'] })
     .required(),
