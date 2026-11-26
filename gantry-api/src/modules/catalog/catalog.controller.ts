@@ -14,8 +14,10 @@ import { ApiTags } from '@nestjs/swagger';
 import { CatalogService } from './catalog.service';
 import {
   ActorDto,
+  CreateCatalogItemDto,
   CreateTestCaseDto,
   RecordTestResultDto,
+  UpdateCatalogItemDto,
   UpdateEndpointDto,
   UpdateFeatureDto,
   UpdateModuleDto,
@@ -34,6 +36,66 @@ export class CatalogController {
     @Body() dto: UpdateModuleDto,
   ) {
     return this.catalog.updateModule(id, dto);
+  }
+
+  /** Editable first-class story rows (P17). */
+  @Get('modules/:id/stories')
+  listStories(@Param('id', ParseUUIDPipe) id: string) {
+    return this.catalog.listCatalogItems(id, 'story');
+  }
+
+  @Post('modules/:id/stories')
+  createStory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalog.createCatalogItem(id, 'story', dto);
+  }
+
+  @Patch('stories/:id')
+  updateStory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalog.updateCatalogItem(id, 'story', dto);
+  }
+
+  @Delete('stories/:id')
+  deleteStory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() actor: ActorDto,
+  ) {
+    return this.catalog.deleteCatalogItem(id, 'story', actor.actor);
+  }
+
+  /** Editable first-class acceptance-criterion rows (P17). */
+  @Get('modules/:id/criteria')
+  listCriteria(@Param('id', ParseUUIDPipe) id: string) {
+    return this.catalog.listCatalogItems(id, 'criterion');
+  }
+
+  @Post('modules/:id/criteria')
+  createCriterion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCatalogItemDto,
+  ) {
+    return this.catalog.createCatalogItem(id, 'criterion', dto);
+  }
+
+  @Patch('criteria/:id')
+  updateCriterion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCatalogItemDto,
+  ) {
+    return this.catalog.updateCatalogItem(id, 'criterion', dto);
+  }
+
+  @Delete('criteria/:id')
+  deleteCriterion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() actor: ActorDto,
+  ) {
+    return this.catalog.deleteCatalogItem(id, 'criterion', actor.actor);
   }
 
   @Get('modules/:id/versions')

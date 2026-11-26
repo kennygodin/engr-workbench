@@ -12,7 +12,6 @@ import {
 } from "@remixicon/react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { DiffViewer } from "@/components/common/diff-viewer";
 import { LogConsole } from "@/components/common/log-console";
 import { PageHeader } from "@/components/common/page-header";
 import {
@@ -46,7 +45,8 @@ import {
   useStartPreview,
   useStopPreview,
 } from "../api";
-import { PlanView } from "../components/plan-view";
+import { EditableDiffView } from "../components/editable-diff-view";
+import { EditablePlanView } from "../components/editable-plan-view";
 import { ReviewView } from "../components/review-view";
 
 type Tab = "plan" | "changes" | "review" | "tests" | "log";
@@ -205,14 +205,12 @@ export function RunDetailPage() {
             <div className="min-h-0 flex-1 overflow-auto p-6">
               {data.plan && (
                 <TabsContent value="plan">
-                  <PlanView plan={data.plan} feedback={data.planFeedback} />
+                  <EditablePlanView run={data} />
                 </TabsContent>
               )}
               {data.diff && (
                 <TabsContent value="changes" className="h-full">
-                  <div className="flex h-full min-h-[480px] flex-col">
-                    <DiffViewer patch={data.diff} />
-                  </div>
+                  <EditableDiffView run={data} />
                 </TabsContent>
               )}
               {data.checkerVerdict && (

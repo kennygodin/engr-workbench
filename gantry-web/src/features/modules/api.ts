@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import type {
+  CatalogItem,
   Endpoint,
   Feature,
   Module,
@@ -60,6 +61,65 @@ export function useUpdateModule(repoId: string, moduleId: string) {
       });
     },
   });
+}
+
+/** First-class story/criterion rows and their CRUD (P17). */
+export type CatalogItemKind = "story" | "criterion";
+
+const itemPath = (kind: CatalogItemKind) =>
+  kind === "story" ? "stories" : "criteria";
+
+function invalidateCatalogItems(
+  client: ReturnType<typeof useQueryClient>,
+  repoId: string,
+  moduleId: string,
+) {
+  void client.invalidateQueries({ queryKey: ["modules", moduleId] });
+  void client.invalidateQueries({ queryKey: ["repos", repoId, "activity"] });
+}
+
+export function useCatalogItems(moduleId: string, kind: CatalogItemKind) {
+  return useQuery({
+    queryKey: ["modules", moduleId, itemPath(kind)],
+    queryFn: () =>
+      api.get<CatalogItem[]>(`/modules/${moduleId}/${itemPath(kind)}`),
+  });
+}
+
+export function useCatalogItemMutations(
+  repoId: string,
+  moduleId: string,
+  kind: CatalogItemKind,
+) {
+  const client = useQueryClient();
+  const invalidate = () => invalidateCatalogItems(client, repoId, moduleId);
+  const path = `/${itemPath(kind)}`;
+  return {
+    create: useMutation({
+      mutationFn: (input: { text: string; actor?: string }) =>
+        api.post<CatalogItem>(`/modules/${moduleId}${path}`, input),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: (input: {
+        id: string;
+        text: string;
+        position?: number;
+        actor?: string;
+      }) => {
+        const { id, ...body } = input;
+        return api.patch<CatalogItem>(`${path}/${id}`, body);
+      },
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (input: { id: string; actor?: string }) =>
+        api.delete<CatalogItem>(
+          `${path}/${input.id}?actor=${encodeURIComponent(input.actor ?? "user")}`,
+        ),
+      onSuccess: invalidate,
+    }),
+  };
 }
 
 /** All indexed snapshots for a module, oldest first (P8). */

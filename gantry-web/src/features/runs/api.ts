@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useActor } from "@/features/identity/actor";
 import { API_BASE, api } from "@/lib/api-client";
 import { isActive } from "@/lib/run-status";
-import type { Run, RunEvent } from "@/lib/types";
+import type { Plan, Run, RunEvent } from "@/lib/types";
 
 export const runKeys = {
   list: (filter: { repoId?: string; moduleId?: string } = {}) =>
@@ -75,6 +75,47 @@ function useRunAction<TBody = void>(runId: string, path: string) {
     onSuccess: (run) => {
       client.setQueryData(runKeys.detail(runId), run);
       void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+    },
+  });
+}
+
+function useRunPatch<TBody>(runId: string, path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TBody) => api.patch<Run>(`/runs/${runId}/${path}`, body),
+    onSuccess: (run) => {
+      client.setQueryData(runKeys.detail(runId), run);
+      void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+      void client.invalidateQueries({ queryKey: ["repos"], exact: false });
+    },
+  });
+}
+
+/** In-place edits before approval (P17). */
+export const useEditPlan = (id: string) =>
+  useRunPatch<{ plan: Plan; actor?: string }>(id, "plan");
+export const useEditDiff = (id: string) =>
+  useRunPatch<{ diff: string; actor?: string }>(id, "diff");
+
+export type FunctionUpdateInput = {
+  moduleId: string;
+  symbol: string;
+  file?: string;
+  currentBehavior?: string;
+  desiredBehavior: string;
+  criteria?: string[];
+};
+
+/** Structured "update a function" request (P17). */
+export function useCreateFunctionRun() {
+  const client = useQueryClient();
+  const { actor } = useActor();
+  return useMutation({
+    mutationFn: (input: FunctionUpdateInput) =>
+      api.post<Run>("/runs/function-update", { ...input, requestedBy: actor }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+      void client.invalidateQueries({ queryKey: ["repos"], exact: false });
     },
   });
 }

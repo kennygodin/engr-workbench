@@ -9,9 +9,16 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P17 — structured editing (stories, criteria, function, plan/diff).** Start here.
+**Next task: P18 — third-party API registry.** P17 is implemented in
+`gantry/structured-editing` (see §8); commit/push it and open a PR only after a person approves.
 Every remaining gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9
 instead. P19 (full login) is optional for the demo; all other P items are still open.
+
+**P17 — structured editing: implemented in `gantry/structured-editing`** (see §8). First-class
+`Story`/`Criterion` rows with a module editor, a structured function-update path, and in-place
+plan/diff edits before approval. The legacy module arrays remain a synchronized mirror for
+existing prompts, version diffs and exports. Committed and pushed, then opened as PR #11 after
+approval.
 
 **P16 — requirements + documentation: done in `gantry/requirements-docs`** (see §8). First-class
 `Requirement`/`Document` rows with CRUD, exact user-story links, read-only generation runs on
@@ -162,9 +169,9 @@ Legend: Done / Partial / Missing.
 | 2   | AI reviews system + proposes actions | Partial                     | Signal-derived recommendations from health/test/security/audit/checker/verify (P15); no AI-authored prose review                                                                |
 | 3   | AI performs + requests review        | Done                        | Maker → human approval                                                                                            |
 | 4   | Integrate + regression testing       | Partial                     | One command plus scheduled full-suite runs with a coverage/regression baseline and per-run diff (P14)              |
-| 5   | Human accept/reject/modify           | Partial                     | Approve/revise/cancel; no inline edit of plan/diff (P17)                                                          |
-| 6   | View functions modular               | Partial                     | Modules/features/stories/criteria/screens yes; still JSON blobs for stories/criteria (P17)                        |
-| 7   | Update current function              | Partial                     | Via prompt only, not structured editor (P17)                                                                      |
+| 5   | Human accept/reject/modify           | Done                        | Approve/revise/cancel plus in-place plan/diff edits before the approval gate (P17)                                 |
+| 6   | View functions modular               | Done                        | Modules/features/screens plus first-class story/criterion rows (P17)                                              |
+| 7   | Update current function              | Done                        | Structured function-update form builds a scoped change run (P17)                                                   |
 | 8   | Maintain versioning                  | Done                        | `ModuleVersion` snapshots + read-only version diff (P8)                                                           |
 | 9   | Test run update                      | Done                        | Verify step                                                                                                       |
 | 10  | Deployment                           | Partial                     | Post-PR deploy + manual tab (P8), four-eyes history/rollback (P10), auto rollout after recorded green merge (P13); no merge webhook                  |
@@ -179,11 +186,11 @@ Legend: Done / Partial / Missing.
 | 1    | Set up new requirements   | Done (P16: first-class `Requirement` CRUD + generation)                                |
 | 2    | Repos (create/scaffold)   | Done (connect + `POST /repos/new`)                                                     |
 | 3    | Documentation generation  | Done (P16: `Document` CRUD + read-only generation runs)                                |
-| 4    | User stories              | Partial (index-generated; P17)                                                         |
-| 5    | Acceptance criteria       | Partial (plan-level only; P17)                                                         |
+| 4    | User stories              | Done (P17: editable first-class rows, manual rows survive re-index)                     |
+| 5    | Acceptance criteria       | Done (P17: editable first-class rows mirrored for prompts/exports)                      |
 | 6    | Third-party API registry  | Missing (endpoints not classified; P18)                                                |
 | 7    | Detailed requirements     | Done (P16: body, story link, acceptance criteria, key/status/source)                   |
-| 8–10 | Build / test / integrate  | Partial (P17; scheduled tests + baseline diff done in P14)                              |
+| 8–10 | Build / test / integrate  | Done (structured change path in P17; scheduled tests + baseline diff in P14)             |
 | 11   | Preview + security checks | Partial (preview, static scan, runtime checks and product gate done; Gantry CI is P20) |
 | 12   | Deployment                | Partial (post-PR + manual + four-eyes rollback + recorded-merge auto rollout; no merge webhook) |
 
@@ -454,6 +461,33 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P17 complete — structured editing)
+
+- Branch `gantry/structured-editing` from `origin/main` at `31a673e` (merged P16/PR #10);
+  local `main` was not touched, no AI attribution, and no PR was opened without approval.
+- Pure policy + 10 tests: catalog text normalization/merge (manual rows win over indexed text),
+  plan/diff edit status gates, unified-patch validation, and the structured function-update
+  prompt builder.
+- Migration `20261126193000_add_structured_editing`: first-class `stories`/`criteria` tables
+  backfilled from `Module.userStories`/`acceptanceCriteria`, plus `plan_edited_by/at` and
+  `diff_edited_by/at` stamps on `runs`. Applied to the dev DB; Prisma client regenerated.
+- API: `GET/POST /modules/:id/{stories,criteria}` and `PATCH/DELETE /{stories,criteria}/:id`
+  with activity entries and a mirrored module array for prompts/exports; re-index replaces only
+  index-sourced rows so human edits survive. Legacy `PATCH /modules/:id` now writes canonical
+  rows too. `POST /runs/function-update` turns the structured form into a normal scoped change
+  run. `PATCH /runs/:id/plan` and `PATCH /runs/:id/diff` allow in-place edits only while the
+  matching approval is pending, validate the payload, stamp the editor and log before/after.
+  A diff edit never touches the worktree or re-runs the checker. Committed and pushed; opened
+  as PR #11 after approval.
+- Web: module Stories/Acceptance criteria tabs now edit rows, a second card offers the structured
+  function-update form, and run plan/changes tabs offer inline editors with edit stamps and
+  warnings before approval.
+- Live smoke on :4101 + dev DB with a synthetic repo/module: backfill rows, story CRUD, legacy
+  PATCH coherence, plan edit (409 on wrong status; 400 on invalid schema), diff edit (400 on
+  prose), and a function-update run with the expected prompt. Synthetic repo, rows, activity and
+  the queued plan job were removed. API `bun run check` passed 113 tests (10 new) and web
+  typecheck/format are clean.
 
 ### 2026-11-26 (P16 complete — requirements + documentation generation)
 
@@ -935,14 +969,14 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P14 (done)** | Scheduled tests + regression baseline                       | Delivered in `gantry/scheduled-tests`: per-repo opt-in full-suite runs on a worker tick, deterministic coverage/failure parsing, a stored baseline with per-run diff and alerts, a Tests tab, and opt-in scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                              | existing #1/#2, update #4, new #8–10                                  |
 | **P15 (done)** | Autonomous resolution                                       | Delivered in `gantry/autonomous-resolution`: signal-derived recommendations, opt-in bounded extra maker attempts with turn/cost/time caps and telemetry, and a human-only PR gate (distinct checker/admin, no override, no default branch). Committed and pushed; opened as PR #9.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; opened as PR #10 after approval.                                    | new #1/#3/#7                                                          |
-| **P17**        | Structured editing (stories, criteria, function, plan/diff) | Replace the `Module.userStories`/`acceptanceCriteria` JSON blobs with first-class rows and an editor; add a structured "update a function" path and inline editing of plan/diff before approval.                                                                                                                                                                                                                            | update #5/#6/#7, new #4/#5, §4.2                                      |
+| **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18**        | Third-party API registry                                    | Classify endpoints internal vs consumed third-party; a registry of provider, auth, owner and docs, linked to modules.                                                                                                                                                                                                                                                                                                       | new #6                                                                |
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P17 → P18 → P20 → P19 (login last, optional for the demo). P12–P16 are
+**Rough priority:** P18 → P20 → P19 (login last, optional for the demo). P12–P17 are
 shipped; the demo can use the security pages, rollout policy, scheduled test baseline, bounded
-autonomous fixes and first-class requirements/documents now.
+autonomous fixes, first-class requirements/documents and structured editing now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and

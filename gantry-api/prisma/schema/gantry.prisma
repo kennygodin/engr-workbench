@@ -215,10 +215,13 @@ model Module {
   version    Int          @default(0)
   /// Soft-deleted when a later index doesn't mention the module again.
   isDeleted  Boolean      @default(false) @map("is_deleted")
-  /// User stories for the module (new-project workflow).
+  /// Legacy prompt/version mirror of the first-class rows below (P17).
   userStories String[]    @map("user_stories")
-  /// Acceptance criteria the module must meet.
   acceptanceCriteria String[] @map("acceptance_criteria")
+  /// Editable, first-class catalog rows. The arrays above are kept in sync so
+  /// agent prompts, version diffs and exports keep working (P17).
+  stories    Story[]
+  criteria   Criterion[]
   screens    Screen[]
   /// First-class catalog entities. features/endpoints Json stay as snapshots
   /// for agent prompts and version history until every reader uses these tables.
@@ -261,6 +264,41 @@ model ModuleVersion {
 
   @@unique([moduleId, version])
   @@map("module_versions")
+}
+
+/// Editable user story row (P17). `index` rows come from the indexer and are
+/// replaced on re-index; `manual` rows survive until a person removes them.
+model Story {
+  id        String   @id @default(uuid()) @db.Uuid
+  moduleId  String   @map("module_id") @db.Uuid
+  text      String
+  source    String   @default("manual")
+  position  Int      @default(0)
+  actor     String   @default("user")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId, position])
+  @@map("stories")
+}
+
+/// Editable acceptance criterion row (P17). Mirrored to the module array for prompts.
+model Criterion {
+  id        String   @id @default(uuid()) @db.Uuid
+  moduleId  String   @map("module_id") @db.Uuid
+  text      String
+  source    String   @default("manual")
+  position  Int      @default(0)
+  actor     String   @default("user")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId, position])
+  @@map("criteria")
 }
 
 /// One screen (page) of a module — screen-level modeling.
@@ -579,9 +617,14 @@ model Run {
   /// Plan agent output: { summary, steps, filesToTouch, acceptanceCriteria, risks }
   plan           Json?
   planFeedback   String?   @map("plan_feedback")
+  /// P17: in-place human edits before approval are stamped and logged.
+  planEditedBy   String?   @map("plan_edited_by")
+  planEditedAt   DateTime? @map("plan_edited_at") @db.Timestamptz(3)
   /// Latest checker output: { verdict, summary, comments }
   checkerVerdict Json?     @map("checker_verdict")
   diff           String?
+  diffEditedBy   String?   @map("diff_edited_by")
+  diffEditedAt   DateTime? @map("diff_edited_at") @db.Timestamptz(3)
   verifyPassed   Boolean?  @map("verify_passed")
   verifyOutput   String?   @map("verify_output")
   attempt        Int       @default(0)

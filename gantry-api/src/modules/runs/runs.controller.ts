@@ -6,6 +6,7 @@ import {
   MessageEvent,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Sse,
@@ -15,9 +16,12 @@ import { interval, map, merge, type Observable } from 'rxjs';
 import { RunEventsService, RunEventsStream } from '../events';
 import { PreviewService } from '../preview';
 import {
-  CreateChangeRunDto,
-  RevisePlanDto,
   ApproveDto,
+  CreateChangeRunDto,
+  EditDiffDto,
+  EditPlanDto,
+  FunctionUpdateDto,
+  RevisePlanDto,
   StartPreviewDto,
 } from './runs.dto';
 import { RunsService } from './runs.service';
@@ -75,6 +79,23 @@ export class RunsController {
       map((): MessageEvent => ({ type: 'ping', data: '' })),
     );
     return merge(events, heartbeat);
+  }
+
+  /** Structured "update a function" (P17): builds a scoped change run. */
+  @Post('function-update')
+  functionUpdate(@Body() dto: FunctionUpdateDto) {
+    return this.runs.createFunctionUpdate(dto);
+  }
+
+  /** In-place edits before the approval gate (P17). */
+  @Patch(':id/plan')
+  editPlan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EditPlanDto) {
+    return this.runs.editPlan(id, dto);
+  }
+
+  @Patch(':id/diff')
+  editDiff(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EditDiffDto) {
+    return this.runs.editDiff(id, dto);
   }
 
   @Post(':id/plan/approve')

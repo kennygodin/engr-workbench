@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   RiAddLine,
   RiArrowRightLine,
@@ -36,8 +36,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { RunsTable } from "@/features/runs/components/runs-table";
-import { useCreateChangeRun, useRuns } from "@/features/runs/api";
+import {
+  useCreateChangeRun,
+  useCreateFunctionRun,
+  useRuns,
+} from "@/features/runs/api";
 import type {
+  CatalogItem,
   Endpoint,
   Feature,
   ListChange,
@@ -45,6 +50,9 @@ import type {
   TestCase,
 } from "@/lib/types";
 import {
+  useCatalogItems,
+  useCatalogItemMutations,
+  type CatalogItemKind,
   useCreateTestCase,
   useDeleteTestCase,
   useModule,
@@ -54,7 +62,6 @@ import {
   useRecordTestResult,
   useUpdateEndpoint,
   useUpdateFeature,
-  useUpdateModule,
   useUpdateTestCase,
   useVersionDiff,
 } from "../api";
@@ -259,65 +266,68 @@ export function ModuleDetailPage() {
           </TabsContent>
         </Tabs>
 
-        <RequestChangeCard module={data} />
+        <div className="flex flex-col gap-4">
+          <RequestChangeCard module={data} />
+          <FunctionUpdateCard module={data} />
+        </div>
       </div>
     </>
   );
 }
 
-/** Inline editing of the module's own stories and criteria (P8). */
+/** Editable first-class story and criterion rows (P17). */
 function StoriesPanel({ module }: { module: Module }) {
-  const update = useUpdateModule(module.repoId, module.id);
-
-  const save = (field: "userStories" | "acceptanceCriteria", items: string[]) =>
-    update.mutate(
-      { [field]: items, actor: ACTOR },
-      {
-        onSuccess: () => toast.success("Saved"),
-        onError: (error) => toast.error(error.message),
-      },
-    );
-
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <EditableList
+      <CatalogItemList
+        module={module}
+        kind="story"
         title="User stories"
-        description="One per line. Edits save on blur; changes are logged."
-        items={module.userStories ?? []}
-        pending={update.isPending}
-        onSave={(items) => save("userStories", items)}
+        description="Manual rows survive a re-index. Edits save on blur and are logged."
       />
-      <EditableList
+      <CatalogItemList
+        module={module}
+        kind="criterion"
         title="Acceptance criteria"
         description="What this module must do to be complete."
-        items={module.acceptanceCriteria ?? []}
-        pending={update.isPending}
-        onSave={(items) => save("acceptanceCriteria", items)}
       />
     </div>
   );
 }
 
-function EditableList({
+function CatalogItemList({
+  module,
+  kind,
   title,
   description,
-  items,
-  pending,
-  onSave,
 }: {
+  module: Module;
+  kind: CatalogItemKind;
   title: string;
   description: string;
-  items: string[];
-  pending: boolean;
-  onSave: (items: string[]) => void;
 }) {
   const [draft, setDraft] = useState("");
+  const items = useCatalogItems(module.id, kind);
+  const mutations = useCatalogItemMutations(module.repoId, module.id, kind);
+  const pending =
+    mutations.create.isPending ||
+    mutations.update.isPending ||
+    mutations.remove.isPending;
+  const onError = (error: Error) => toast.error(error.message);
 
   const add = () => {
-    const value = draft.trim();
-    if (!value) return;
-    onSave([...items, value]);
-    setDraft("");
+    const text = draft.trim();
+    if (!text) return;
+    mutations.create.mutate(
+      { text, actor: ACTOR },
+      {
+        onSuccess: () => {
+          setDraft("");
+          toast.success("Added");
+        },
+        onError,
+      },
+    );
   };
 
   return (
@@ -327,40 +337,44 @@ function EditableList({
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <ul className="flex flex-col gap-1.5">
-          {items.length === 0 ? (
-            <li className="text-muted-foreground text-xs">None yet</li>
-          ) : (
-            items.map((item, index) => (
-              <li
-                key={`${index}-${item}`}
-                className="flex items-center gap-1.5"
-              >
-                <Input
-                  key={`${index}-${item}`}
-                  className="h-7"
-                  defaultValue={item}
-                  onBlur={(event) => {
-                    const next = event.target.value.trim();
-                    if (next && next !== item) {
-                      const updated = [...items];
-                      updated[index] = next;
-                      onSave(updated);
-                    }
-                  }}
+        {items.isPending ? (
+          <LoadingBlock rows={2} />
+        ) : items.error ? (
+          <ErrorBlock error={items.error} />
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {items.data?.length ? (
+              items.data.map((item) => (
+                <CatalogItemRow
+                  key={item.id}
+                  item={item}
+                  title={title}
+                  pending={pending}
+                  onSave={(text) =>
+                    mutations.update.mutate(
+                      { id: item.id, text, actor: ACTOR },
+                      {
+                        onSuccess: () => toast.success("Saved"),
+                        onError,
+                      },
+                    )
+                  }
+                  onRemove={() =>
+                    mutations.remove.mutate(
+                      { id: item.id, actor: ACTOR },
+                      {
+                        onSuccess: () => toast.success("Removed"),
+                        onError,
+                      },
+                    )
+                  }
                 />
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={`Remove ${item}`}
-                  onClick={() => onSave(items.filter((_, i) => i !== index))}
-                >
-                  <RiDeleteBinLine />
-                </Button>
-              </li>
-            ))
-          )}
-        </ul>
+              ))
+            ) : (
+              <li className="text-muted-foreground text-xs">None yet</li>
+            )}
+          </ul>
+        )}
         <div className="flex gap-2">
           <Input
             className="h-7"
@@ -380,6 +394,49 @@ function EditableList({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function CatalogItemRow({
+  item,
+  title,
+  pending,
+  onSave,
+  onRemove,
+}: {
+  item: CatalogItem;
+  title: string;
+  pending: boolean;
+  onSave: (text: string) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-1.5">
+      <Input
+        key={`${item.id}:${item.text}`}
+        className="h-7"
+        defaultValue={item.text}
+        aria-label={`${title} row`}
+        onBlur={(event) => {
+          const text = event.target.value.trim();
+          if (text && text !== item.text) onSave(text);
+        }}
+      />
+      {item.source === "manual" && (
+        <Badge variant="outline" className="shrink-0">
+          manual
+        </Badge>
+      )}
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={`Remove ${item.text}`}
+        disabled={pending}
+        onClick={onRemove}
+      >
+        <RiDeleteBinLine />
+      </Button>
+    </li>
   );
 }
 
@@ -1061,6 +1118,101 @@ function RequestChangeCard({ module }: { module: Module }) {
         <span className="text-muted-foreground text-[11px]">
           Nothing touches your main branch. Work happens on a gantry/* branch.
         </span>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Structured "update a function" form; still goes through the normal gates (P17). */
+function FunctionUpdateCard({ module }: { module: Module }) {
+  const [symbol, setSymbol] = useState("");
+  const [file, setFile] = useState("");
+  const [currentBehavior, setCurrentBehavior] = useState("");
+  const [desiredBehavior, setDesiredBehavior] = useState("");
+  const [criteria, setCriteria] = useState("");
+  const create = useCreateFunctionRun();
+  const navigate = useNavigate();
+
+  const ready =
+    symbol.trim().length > 0 &&
+    desiredBehavior.trim().length >= 5 &&
+    !create.isPending;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready) return;
+    create.mutate(
+      {
+        moduleId: module.id,
+        symbol: symbol.trim(),
+        file: file.trim() || undefined,
+        currentBehavior: currentBehavior.trim() || undefined,
+        desiredBehavior: desiredBehavior.trim(),
+        criteria: criteria
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean),
+      },
+      {
+        onSuccess: (run) => {
+          toast.success("Change run created — review its plan");
+          navigate(`/runs/${run.id}`);
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Update a function</CardTitle>
+        <CardDescription>
+          Describe one function and its desired behaviour. Gantry plans a scoped
+          change with the same approval gates.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="flex flex-col gap-3" onSubmit={submit}>
+          <Input
+            aria-label="Function name"
+            value={symbol}
+            placeholder="Function name, e.g. calculateFee(amount)"
+            onChange={(event) => setSymbol(event.target.value)}
+          />
+          <Input
+            aria-label="File (optional)"
+            value={file}
+            placeholder="File (optional)"
+            onChange={(event) => setFile(event.target.value)}
+          />
+          <Textarea
+            aria-label="Current behaviour"
+            value={currentBehavior}
+            placeholder="Current behaviour (optional)"
+            className="min-h-16"
+            onChange={(event) => setCurrentBehavior(event.target.value)}
+          />
+          <Textarea
+            aria-label="Desired behaviour"
+            value={desiredBehavior}
+            placeholder="Desired behaviour"
+            className="min-h-20"
+            onChange={(event) => setDesiredBehavior(event.target.value)}
+          />
+          <Textarea
+            aria-label="Acceptance criteria"
+            value={criteria}
+            placeholder="Acceptance criteria, one per line"
+            className="min-h-16"
+            onChange={(event) => setCriteria(event.target.value)}
+          />
+          <Button type="submit" disabled={!ready}>
+            {create.isPending ? <Spinner /> : null}
+            Plan function update
+            <RiArrowRightLine data-icon="inline-end" />
+          </Button>
+        </form>
       </CardContent>
     </Card>
   );

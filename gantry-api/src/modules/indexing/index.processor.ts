@@ -16,6 +16,7 @@ import {
   type IndexOutput,
 } from '../agents';
 import { ActivityService } from '../activity';
+import { replaceIndexedCatalogItems } from '../catalog/catalog-items';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
 import {
@@ -302,6 +303,16 @@ export class IndexProcessor extends WorkerHost {
       }
 
       const saved = await tx.module.update({ where: { id: moduleId }, data });
+      if (!featureName) {
+        const mirror = await replaceIndexedCatalogItems(
+          tx,
+          moduleId,
+          output.userStories ?? [],
+          output.acceptanceCriteria ?? [],
+        );
+        saved.userStories = mirror.userStories;
+        saved.acceptanceCriteria = mirror.acceptanceCriteria;
+      }
       await tx.moduleVersion.create({
         data: {
           moduleId: saved.id,
@@ -386,6 +397,14 @@ export class IndexProcessor extends WorkerHost {
             testFiles: module.testFiles,
           },
         });
+        const mirror = await replaceIndexedCatalogItems(
+          tx,
+          saved.id,
+          module.userStories,
+          module.acceptanceCriteria,
+        );
+        saved.userStories = mirror.userStories;
+        saved.acceptanceCriteria = mirror.acceptanceCriteria;
         await tx.moduleVersion.create({
           data: {
             moduleId: saved.id,
