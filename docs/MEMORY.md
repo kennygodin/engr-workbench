@@ -9,9 +9,15 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P13 — automated rollout policy.** Start here. Every remaining gap is numbered
-**P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19 (full login) is
-optional for the demo; all other P items are still open.
+**Next task: P14 — scheduled tests + regression baseline.** Start here. Every remaining gap is
+numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19 (full
+login) is optional for the demo; all other P items are still open.
+
+**P13 — automated rollout policy: done in `gantry/rollout-policy`** (see §8). A per-repo
+policy auto-deploys after a green run's PR is recorded as merged, with a checker/admin
+approver distinct from the maker, the P11 security gate and an optional health gate. Failed
+health checks can auto-rollback through P10's `Deployment` history. No PR opened; no
+default-branch writes.
 
 **P12 — runtime security checks: done in `gantry/runtime-security`** (see §8). On-demand and
 opt-in scheduled checks of a live URL produce `kind: 'runtime'` reports with deterministic
@@ -108,7 +114,7 @@ A working governed AI engineering workbench — not a mockup.
 | Guardrails: no default-branch writes, worktrees, budget/turn caps          | Done   | `workspaces.service.ts`, prompts                    |
 | Dashboard: overview, repos, modules, runs                                  | Done   | `gantry-web/src/features/`                          |
 
-Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. 31 unit tests; **no CI**
+Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. 67 unit tests; **no CI**
 (P20).
 Stack: NestJS 11, Prisma/Postgres, Redis/BullMQ, React 19, Vite, TanStack Query.
 
@@ -123,7 +129,7 @@ Legend: Done / Partial / Missing.
 | 1   | Upload all repos    | Partial    | One-by-one + `gh repo list` bulk import done (P2); no scheduled re-sync (P14)                                                    |
 | 2   | Auto testing        | Partial    | Tests run only during a change; no scheduled full-suite run (P14)                                                                |
 | 3   | Auto resolving      | Partial    | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix (P15)                                                     |
-| 4   | Auto deployment     | Partial    | Post-PR `deployCommand` + manual Deploy tab (P8), recorded rollout + four-eyes rollback (P10); no automated rollout policy (P13) |
+| 4   | Auto deployment     | Partial    | Post-PR deploy (P8), four-eyes rollback (P10) and auto rollout after a recorded green merge (P13); no merge webhook/polling, so a person still records the merge |
 | 5   | AI maker/checker    | Done       | Real separation                                                                                                                  |
 | 6   | Human maker/checker | Partial    | Roles + four-eyes with audited override (P10), separate plan/change stamps; still auth-lite, no login (P19)                      |
 | 7   | Notifications       | Done       | In-app SSE + Slack webhook on status changes and alert rules (P11)                                                               |
@@ -144,8 +150,8 @@ Legend: Done / Partial / Missing.
 | 7   | Update current function              | Partial                     | Via prompt only, not structured editor (P17)                                                                      |
 | 8   | Maintain versioning                  | Done                        | `ModuleVersion` snapshots + read-only version diff (P8)                                                           |
 | 9   | Test run update                      | Done                        | Verify step                                                                                                       |
-| 10  | Deployment                           | Partial                     | Post-PR `deployCommand` + manual Deploy tab (P8), history + rollback (P10); no automated rollout policy (P13)     |
-| 11  | Live                                 | Partial                     | Preview environment per change run (P13 gate optional)                                                            |
+| 10  | Deployment                           | Partial                     | Post-PR deploy + manual tab (P8), four-eyes history/rollback (P10), auto rollout after recorded green merge (P13); no merge webhook                  |
+| 11  | Live                                 | Partial                     | Preview per change run and opt-in rollout environment/health gate (P13); no continuous monitoring (P14)                                            |
 | 12  | Maker/checker                        | Done (AI) / Partial (human) | Human login (P19)                                                                                                 |
 | 13  | Security                             | Partial                     | Static scan + assist (P7), deploy gate (P11) and runtime URL checks + assist (P12); Gantry CI still missing (P20) |
 
@@ -162,7 +168,7 @@ Legend: Done / Partial / Missing.
 | 7    | Detailed requirements     | Missing (P16)                                                                          |
 | 8–10 | Build / test / integrate  | Partial (P14/P17)                                                                      |
 | 11   | Preview + security checks | Partial (preview, static scan, runtime checks and product gate done; Gantry CI is P20) |
-| 12   | Deployment                | Partial (post-PR + manual + rollback; no automated rollout — P13)                      |
+| 12   | Deployment                | Partial (post-PR + manual + four-eyes rollback + recorded-merge auto rollout; no merge webhook) |
 
 ### 22-row audit dashboard
 
@@ -178,9 +184,10 @@ results and an actor/time activity log are shown, plus version counts and a vers
 preview, export/share (P4), a security scan page with severity filters and assist (P7), a
 manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per-row assist
 (P9), alert rules/inbox and gate status (P11), and a runtime-checks panel with Assist reuse
-(P12). Missing: Gantry CI gating (P20), full login (P19). Rollout/rollback
-with four-eyes is done (P10); the identity switcher in the header lets one person exercise both
-roles. Every open item is numbered P11–P20 in §9.
+(P12), and a Rollout tab with the policy, blockers and deployment history plus a "Record merge
+& roll out" action on green runs (P13). Missing: Gantry CI gating (P20), full login (P19).
+Rollout/rollback with four-eyes is done (P10); the identity switcher in the header lets one
+person exercise both roles. Every open item is numbered P11–P20 in §9.
 
 ## 4. Structural blockers
 
@@ -360,7 +367,7 @@ roles. Every open item is numbered P11–P20 in §9.
   Deploy recorded SHA/output, rollback by checker succeeded, self-rollback 403,
   override rollback succeeded. All synthetic repos/runs/deployments/activity removed and
   repo config restored. `bun run check` (31 tests) and Web typecheck/format clean.
-- Next: P13 — automated rollout policy; full login remains optional.
+- Next: P14 — scheduled tests + regression baseline; P13 is complete, full login remains optional.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -429,6 +436,39 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P13 complete — automated rollout policy)
+
+- Branch `gantry/rollout-policy` from `origin/main` at `d69c84b` (merged P12/PR #6); local
+  `main` was not touched, no PR opened and no AI attribution in code or commits.
+- Pure policy + 14 tests in `modules/rollout/rollout-policy.ts`: `evaluateRollout` requires an
+  enabled policy, `pr_opened` run with a PR URL, `verifyPassed`, both human approval stamps, a
+  deploy command, a distinct checker/admin approver, an open P11 security gate and (when
+  required) a configured green health check. `evaluateAutoRollback` reuses P10's
+  `evaluateRollback` and the same four-eyes rule; automation never bypasses approvals.
+- Migration `20261126150000_add_rollout_policy`: `Repo.autoDeployEnabled`,
+  `autoDeployEnvironment`, `autoDeployApprovedBy`, `autoDeployApprovedAt`,
+  `rolloutHealthGate` (default true) and `autoRollbackEnabled`; `Run.prMergedAt` /
+  `prMergedBy`. Applied to the dev DB; Prisma client regenerated.
+- API: `RolloutService`/controller with `GET /repos/:id/rollout`,
+  `PATCH /repos/:id/rollout/policy` and `POST /runs/:id/merge`. The policy endpoint reports
+  gate status and exact blockers; changing it is written to `ActivityLog`. Recording a merge
+  syncs the clone to the merged default branch, writes the merge stamp, deploys under actor
+  `auto` with the recorded approver, runs a post-deploy health probe and optionally rolls back.
+  The shared `probeHealth` helper is also used by `ReposService.checkHealth`; a failed manual
+  check can trigger the same automatic rollback. Deployments use P10's `Deployment` history and
+  pass the P11 security gate; run steps get a new `deploy` attempt so the pipeline's earlier
+  deploy is preserved. Merge detection stays manual (no webhook/polling yet).
+- Web: new Rollout tab (policy, readiness blockers, security/health badges, environment and
+  approver selectors, health-check action, deployment history) and a "Record merge & roll out"
+  action on green `pr_opened` runs. Types updated; Web typecheck/format clean.
+- Live smoke on :4101 with synthetic local repo/run: maker as approver rejected (403); green
+  merge deployed `actor: auto` / `approvedBy: checker` to the chosen environment with the
+  merged SHA and a second `deploy` run step; a red health gate blocked a later merge (409);
+  a failed manual health check produced an approved automatic rollback that marked the target
+  deployed; a repeated merge was rejected. Synthetic repos/runs/steps/events/deployments/
+  activity were deleted and local test clones/processes removed. API `bun run check` passed
+  67 tests; Web typecheck and format clean.
 
 ### 2026-11-26 (P12 complete — runtime security checks)
 
@@ -769,7 +809,7 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | -------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | **P11 (done)** | Alert rules + CI security gate                              | Delivered in `gantry/alerts-ci`: rule CRUD, in-app alert history, Slack routing and per-entity dedupe for run/verify failures, health-down and critical findings; dismissal of false positives; a configurable gate blocking manual deploy, rollback and post-PR pipeline deploy with gate status in the repo header, Security page and Deploy panel. This is the _product_ gate for scanned repos; Gantry's own CI is P20. | existing #7/#8/#9, update #13, new #11, Frontend "CI gating"          |
 | **P12 (done)** | Runtime security checks                                     | Delivered in `gantry/runtime-security`: on-demand and worker-scheduled live URL checks with deterministic header/secret/debug/dependency rules, `kind: 'runtime'` reports reusing findings/Assist, a Security panel and run-config toggle, and a static-only product gate.                                                                                                                                                  | existing #9, update #13, Frontend "runtime security checks"           |
-| **P13**        | Automated rollout policy                                    | Configurable auto-deploy after a green PR/merge (environment, health gate, recorded approval) plus automatic rollback on failed health check, built on the P10 `Deployment` history and four-eyes rules.                                                                                                                                                                                                                    | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
+| **P13 (done)** | Automated rollout policy                                    | Delivered in `gantry/rollout-policy`: per-repo auto-deploy after a recorded green PR merge with a chosen environment, optional pre-deploy health gate and a recorded checker/admin approver distinct from the maker; failed health checks can auto-rollback through P10's `Deployment` history. Merge detection remains manual; no webhook/polling.                                                                                      | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
 | **P14**        | Scheduled tests + regression baseline                       | Periodic full-suite runs per repo, a stored coverage/regression baseline with a per-run diff, and scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                                                             | existing #1/#2, update #4, new #8–10                                  |
 | **P15**        | Autonomous resolution                                       | A bounded auto-fix loop beyond the current 3 maker retries, with cost/turn caps and human approval before PR; also a recommendations engine that proposes fixes from health/test signals. Never writes to the default branch.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16**        | Requirements + documentation generation                     | First-class `Requirement`/`Document` entities with CRUD and generation via the change pipeline, linked to modules/stories; covers "set up new requirements", "detailed requirements" and "documentation generation".                                                                                                                                                                                                        | new #1/#3/#7                                                          |
@@ -778,8 +818,8 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P13 → P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last, optional for
-the demo). P12 is shipped; the demo can use the static/runtime security pages now.
+**Rough priority:** P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last, optional for
+the demo). P12 and P13 are shipped; the demo can use the security pages and rollout policy now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and

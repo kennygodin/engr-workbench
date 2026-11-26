@@ -53,6 +53,7 @@ import { useSecurityGate } from "@/features/security/api";
 import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
+import { RolloutPanel } from "@/features/rollout/components/rollout-panel";
 import { shortSha, timeAgo } from "@/lib/format";
 import type { Deployment, ModuleHealth, Repo } from "@/lib/types";
 import {
@@ -194,6 +195,7 @@ export function RepoDetailPage() {
             <TabsTrigger value="security">Security</TabsTrigger>
             <TabsTrigger value="alerts">Alerts</TabsTrigger>
             <TabsTrigger value="deploy">Deploy</TabsTrigger>
+            <TabsTrigger value="rollout">Rollout</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="config">Run config</TabsTrigger>
           </TabsList>
@@ -303,6 +305,10 @@ export function RepoDetailPage() {
 
           <TabsContent value="deploy" className="pt-4">
             <DeployPanel repo={data} />
+          </TabsContent>
+
+          <TabsContent value="rollout" className="pt-4">
+            <RolloutPanel key={data.updatedAt} repo={data} />
           </TabsContent>
 
           <TabsContent value="activity" className="pt-4">

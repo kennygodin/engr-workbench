@@ -30,6 +30,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useActor } from "@/features/identity/actor";
+import { useMergeRun, useRollout } from "@/features/rollout/api";
 import { useNow } from "@/hooks/use-now";
 import { duration, firstLine, usd } from "@/lib/format";
 import { isActive } from "@/lib/run-status";
@@ -328,6 +329,8 @@ function ActionBar({ run }: { run: Run }) {
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const { actor, role } = useActor();
+  const rollout = useRollout(run.repoId);
+  const merge = useMergeRun();
   const onError = (error: Error) => toast.error(error.message);
   const needsReason = override && reason.trim().length < 3;
   const approval = () => ({
@@ -460,17 +463,42 @@ function ActionBar({ run }: { run: Run }) {
 
   if (run.status === "pr_opened" && run.prUrl) {
     return (
-      <div className="bg-card flex items-center justify-between gap-4 border-t px-6 py-3">
+      <div className="bg-card flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3">
         <span className="text-muted-foreground text-xs">
-          Pull request is open. A person merges it.
+          {run.prMergedAt
+            ? `Merge recorded ${new Date(run.prMergedAt).toLocaleString()}.`
+            : rollout.data?.enabled
+              ? "Record the merge to start the automatic rollout."
+              : "Pull request is open. A person merges it."}
         </span>
-        <Button
-          variant="outline"
-          render={<a href={run.prUrl} target="_blank" rel="noreferrer" />}
-        >
-          <RiExternalLinkLine data-icon="inline-start" />
-          Open on GitHub
-        </Button>
+        <div className="flex gap-2">
+          {rollout.data?.enabled && !run.prMergedAt && (
+            <Button
+              disabled={merge.isPending}
+              onClick={() =>
+                merge.mutate(
+                  { runId: run.id, actor },
+                  {
+                    onSuccess: () =>
+                      toast.success("Merge recorded — rolling out"),
+                    onError,
+                  },
+                )
+              }
+            >
+              {merge.isPending ? <Spinner /> : null}
+              <RiGitPullRequestLine data-icon="inline-start" />
+              Record merge &amp; roll out
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            render={<a href={run.prUrl} target="_blank" rel="noreferrer" />}
+          >
+            <RiExternalLinkLine data-icon="inline-start" />
+            Open on GitHub
+          </Button>
+        </div>
       </div>
     );
   }
