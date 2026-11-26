@@ -8,10 +8,12 @@ import {
 import { exec, tail, execOrThrow } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ActivityService } from '../activity';
+import { AlertsService } from '../alerts';
 import { evaluateRollback } from '../deployments/deployment-policy';
 import { GithubService } from '../github';
 import { evaluateApproval, IdentityService } from '../identity';
 import { IndexingService } from '../indexing';
+import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
 import type { CreateProjectDto, DeployDto, UpdateRepoDto } from './repos.dto';
 
@@ -27,6 +29,8 @@ export class ReposService {
     private readonly workspaces: WorkspacesService,
     private readonly activity: ActivityService,
     private readonly identity: IdentityService,
+    private readonly alerts: AlertsService,
+    private readonly security: SecurityService,
   ) {}
 
   list() {
@@ -148,7 +152,7 @@ export class ReposService {
     } else {
       throw new ConflictException('No health check configured for this repo');
     }
-    return this.prisma.repo.update({
+    const updated = await this.prisma.repo.update({
       where: { id: repo.id },
       data: {
         lastHealthAt: new Date(),
@@ -156,6 +160,19 @@ export class ReposService {
         lastHealthOutput: output.slice(0, 500),
       },
     });
+    if (!ok && repo.lastHealthStatus !== 'fail') {
+      void this.alerts.emit({
+        trigger: 'health_down',
+        severity: 'critical',
+        repoId: repo.id,
+        entityType: 'repo',
+        entityId: repo.id,
+        title: 'Health check failed',
+        summary: `${repo.fullName} health check failed: ${output.slice(0, 300)}`,
+        data: { output: output.slice(0, 500) },
+      });
+    }
+    return updated;
   }
 
   /** Runs the configured deploy command in the repo's clone and records a deployment (P8/P10). */
@@ -166,6 +183,7 @@ export class ReposService {
       throw new BadRequestException(
         'No deploy command configured for this repo',
       );
+    await this.security.assertDeployAllowed(id);
 
     const actor = await this.identity.resolve(dto.actor);
     const previous = await this.prisma.deployment.findFirst({
@@ -250,6 +268,7 @@ export class ReposService {
     });
     if (!rollbackGuard.allowed)
       throw new BadRequestException(rollbackGuard.message);
+    await this.security.assertDeployAllowed(id);
 
     const actor = await this.identity.resolve(dto.actor);
     const approver = await this.identity.resolve(dto.approvedBy ?? dto.actor);

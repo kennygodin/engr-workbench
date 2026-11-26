@@ -14,6 +14,7 @@ import {
   type PlanOutput,
 } from '../agents';
 import { RunEventsService, RunStateService } from '../events';
+import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
 import {
   CHECKER_INSTRUCTIONS,
@@ -48,6 +49,7 @@ export class PipelineService {
     private readonly workspaces: WorkspacesService,
     private readonly state: RunStateService,
     private readonly events: RunEventsService,
+    private readonly security: SecurityService,
     @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
     @Inject(gantryConfig.KEY)
     private readonly config: ConfigType<typeof gantryConfig>,
@@ -226,6 +228,7 @@ export class PipelineService {
   private async deploy(run: RunWithContext, worktree: string) {
     const command = run.repo.deployCommand;
     if (!command) return;
+    await this.security.assertDeployAllowed(run.repo.id);
     const step = await this.state.startStep(run.id, 'deploy');
     const log = (message: string) =>
       void this.events.emit(run.id, { type: 'log', message });

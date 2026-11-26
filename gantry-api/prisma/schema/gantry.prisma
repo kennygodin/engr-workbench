@@ -126,6 +126,8 @@ model Repo {
   shareLinks   ShareLink[]
   activityLog  ActivityLog[]
   deployments  Deployment[]
+  alertRules   AlertRule[]
+  alerts       Alert[]
 
   @@map("repos")
 }
@@ -471,7 +473,7 @@ model SecurityReport {
   @@map("security_reports")
 }
 
-/// One finding from a static security scan (P7).
+/// One finding from a static security scan (P7). Ignored findings do not block P11's gate.
 model SecurityFinding {
   id            String           @id @default(uuid()) @db.Uuid
   reportId      String           @map("report_id") @db.Uuid
@@ -483,12 +485,66 @@ model SecurityFinding {
   line          Int?
   evidence      String?
   recommendation String?
+  /// Dismissed as a false positive / accepted risk; the reason is logged in ActivityLog.
+  ignored       Boolean          @default(false)
+  ignoredAt     DateTime?        @map("ignored_at") @db.Timestamptz(3)
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
   report SecurityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
 
   @@index([reportId, severity])
   @@map("security_findings")
+}
+
+/// A user-defined alert rule for a repo (P11). Triggers are plain strings so new
+/// signals can be added without a database migration.
+model AlertRule {
+  id              String   @id @default(uuid()) @db.Uuid
+  repoId          String   @map("repo_id") @db.Uuid
+  name            String
+  /// run_failed | verify_failed | health_down | critical_finding | any
+  trigger         String
+  /// any | info | warning | critical (minimum severity that fires the rule)
+  severity        String   @default("any")
+  /// in_app | slack
+  channels        String[] @default(["in_app"])
+  cooldownMinutes Int      @default(30) @map("cooldown_minutes")
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo   Repo    @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  alerts Alert[]
+
+  @@index([repoId, enabled])
+  @@map("alert_rules")
+}
+
+/// An alert produced by a rule, and the audit trail for resolution (P11).
+model Alert {
+  id         String    @id @default(uuid()) @db.Uuid
+  repoId     String    @map("repo_id") @db.Uuid
+  ruleId     String?   @map("rule_id") @db.Uuid
+  trigger    String
+  severity   String
+  title      String
+  summary    String
+  entityType String    @map("entity_type")
+  entityId   String    @map("entity_id")
+  dedupeKey  String    @map("dedupe_key")
+  channels   String[]
+  /// open | resolved
+  status     String    @default("open")
+  data       Json?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  repo Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  rule AlertRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([repoId, createdAt])
+  @@index([dedupeKey, createdAt])
+  @@map("alerts")
 }
 
 /// Public read-only link to a repo catalog export (P4 export/share).

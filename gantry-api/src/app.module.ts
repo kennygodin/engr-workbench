@@ -7,6 +7,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
 import { EventsModule } from './modules/events';
+import { AlertsModule } from './modules/alerts';
 import { GithubModule } from './modules/github';
 import { HealthModule } from './modules/health/health.module';
 import { IndexingModule } from './modules/indexing';
@@ -30,6 +31,7 @@ import { RunsModule } from './modules/runs';
     HealthModule,
 
     // Feature modules
+    AlertsModule,
     GithubModule,
     ReposModule,
     IndexingModule,

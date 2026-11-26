@@ -25,7 +25,17 @@ import type {
   SecurityFinding,
   SecuritySeverity,
 } from "@/lib/types";
-import { useAssistSecurity, useSecurity, useStartSecurityScan } from "../api";
+import {
+  SecurityGateBadge,
+  SecurityGateBanner,
+} from "../components/security-gate";
+import {
+  useAssistSecurity,
+  useIgnoreSecurityFinding,
+  useSecurity,
+  useSecurityGate,
+  useStartSecurityScan,
+} from "../api";
 
 const SEVERITIES: SecuritySeverity[] = [
   "critical",
@@ -53,14 +63,17 @@ export function SecurityPage() {
   const { repoId = "" } = useParams();
   const repo = useRepo(repoId);
   const security = useSecurity(repoId);
+  const gate = useSecurityGate(repoId);
   const start = useStartSecurityScan(repoId);
+  const ignore = useIgnoreSecurityFinding(repoId);
   const [severity, setSeverity] = useState("all");
   const [category, setCategory] = useState("all");
 
   if (repo.isPending) return <LoadingBlock rows={6} />;
   if (repo.error) return <ErrorBlock error={repo.error} />;
-  if (security.isPending) return <LoadingBlock rows={6} />;
+  if (security.isPending || gate.isPending) return <LoadingBlock rows={6} />;
   if (security.error) return <ErrorBlock error={security.error} />;
+  if (gate.error) return <ErrorBlock error={gate.error} />;
 
   const report = security.data;
   const findings = (report?.findings ?? []).filter(
@@ -89,6 +102,7 @@ export function SecurityPage() {
         meta={
           <>
             <RepoStatusBadge status={repo.data.status} />
+            <SecurityGateBadge repoId={repoId} />
             {report?.status === "completed" ? (
               <span className="flex items-center gap-2">
                 {(["critical", "high", "medium", "low"] as const).map(
@@ -131,6 +145,7 @@ export function SecurityPage() {
       />
 
       <div className="flex flex-col gap-4 p-6">
+        <SecurityGateBanner repoId={repoId} />
         {repo.data.status !== "ready" && (
           <Alert variant="destructive">
             <AlertTitle>Repo not indexed yet</AlertTitle>
@@ -200,7 +215,7 @@ export function SecurityPage() {
                   <TableHead className="w-28">Category</TableHead>
                   <TableHead>Finding</TableHead>
                   <TableHead className="w-56">Location</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
+                  <TableHead className="w-64 text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -209,6 +224,7 @@ export function SecurityPage() {
                     key={finding.id}
                     finding={finding}
                     repoId={repoId}
+                    ignore={ignore}
                   />
                 ))}
               </TableBody>
@@ -239,16 +255,18 @@ export function SecurityPage() {
 function SecurityRow({
   finding,
   repoId,
+  ignore,
 }: {
   finding: SecurityFinding;
   repoId: string;
+  ignore: ReturnType<typeof useIgnoreSecurityFinding>;
 }) {
   const navigate = useNavigate();
   const assist = useAssistSecurity(repoId);
   const canAssist = Boolean(finding.recommendation?.trim());
 
   return (
-    <TableRow>
+    <TableRow className={finding.ignored ? "opacity-60" : ""}>
       <TableCell>
         <Badge variant={severityVariant[finding.severity]}>
           {finding.severity}
@@ -259,6 +277,11 @@ function SecurityRow({
       </TableCell>
       <TableCell>
         <span className="font-medium">{finding.title}</span>
+        {finding.ignored && (
+          <Badge variant="neutral" className="ml-2">
+            ignored
+          </Badge>
+        )}
         {finding.description && (
           <span className="text-muted-foreground block text-[11px]">
             {finding.description}
@@ -279,23 +302,46 @@ function SecurityRow({
         {finding.file ?? "—"}
         {finding.line ? `:${finding.line}` : ""}
       </TableCell>
-      <TableCell className="text-right">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!canAssist || assist.isPending}
-          onClick={() =>
-            assist.mutate(finding.id, {
-              onSuccess: (run) => {
-                void navigate(`/runs/${run.id}`);
-                toast.success("Change run created");
-              },
-              onError: (error) => toast.error(error.message),
-            })
-          }
-        >
-          {assist.isPending ? <Spinner /> : "Assist to implement"}
-        </Button>
+      <TableCell>
+        <div className="flex justify-end gap-1">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!canAssist || assist.isPending}
+            onClick={() =>
+              assist.mutate(finding.id, {
+                onSuccess: (run) => {
+                  void navigate(`/runs/${run.id}`);
+                  toast.success("Change run created");
+                },
+                onError: (error) => toast.error(error.message),
+              })
+            }
+          >
+            {assist.isPending ? <Spinner /> : "Assist"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={ignore.isPending}
+            onClick={() =>
+              ignore.mutate(
+                { findingId: finding.id, ignored: !finding.ignored },
+                {
+                  onSuccess: () =>
+                    toast.success(
+                      finding.ignored
+                        ? "Finding restored"
+                        : "Finding ignored; gate updated",
+                    ),
+                  onError: (error) => toast.error(error.message),
+                },
+              )
+            }
+          >
+            {finding.ignored ? "Restore" : "Ignore"}
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   );

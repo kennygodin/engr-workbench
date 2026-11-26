@@ -61,4 +61,31 @@ export class NotificationsService {
       );
     }
   }
+
+  /** Sends an alert-rule notification (P11). Never throws. */
+  async alert(input: {
+    title: string;
+    summary: string;
+    severity: string;
+    repo?: string;
+  }) {
+    const webhook = this.config.slackWebhookUrl;
+    if (!webhook) return;
+    try {
+      const response = await fetch(webhook, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: `[Gantry][${input.severity}] ${input.title}${input.repo ? ` — ${input.repo}` : ''}: ${input.summary.slice(0, 400)}`,
+        }),
+      });
+      if (!response.ok) {
+        this.logger.warn(`Slack webhook returned ${response.status}`);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Slack alert failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 }
