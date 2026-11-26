@@ -10,10 +10,10 @@ tokens on Gantry runs — the user is reserving that quota for their own work. T
 must move to free models.
 
 **State: all numbered gaps P11–P20 are implemented.** P20 is in the `gantry/ci-integration`
-worktree from `origin/main` at `b63e3ba` (P19/PR #13 merged); committed and pushed, with no PR
-opened yet — open one only after a person approves. Do not invent new P numbers; add genuinely
-new gaps to §9 instead. The remaining manual step is **branch protection on `main`** (admin-only,
-documented in `docs/CI.md`).
+worktree from `origin/main` at `b63e3ba` (P19/PR #13 merged); committed and pushed, then opened
+as PR #14 after approval. Do not invent new P numbers; add genuinely new gaps to §9 instead.
+The remaining manual step is **branch protection on `main`** (admin-only, documented in
+`docs/CI.md`).
 
 **P20 — Gantry CI + integration tests: done in `gantry/ci-integration`** (see §8). PRs run
 `.github/workflows/ci.yml` (`checks`: API format/lint/typecheck/151 unit tests + web
@@ -1064,6 +1064,7 @@ status: "queued" } }`; smoke repo deleted from GitHub after the check.
   `PrismaPromise` (test-only fix).
 - Verified locally: API `bun run check` (151 pass), web `format:check` + `typecheck`,
   `bun run test:integration:local` (5 pass, containers torn down). No agent models were used.
+  Committed and pushed, then opened as PR #14 after approval; no default-branch writes.
 
 ## 9. Numbered P items (all shipped P11–P20)
 
@@ -1083,7 +1084,7 @@ off `origin/main`. **Do not open a PR without a person's approval.** Do not touc
 | **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; opened as PR #12 after approval.                                                                                                   | new #6                                                                |
 | **P19 (done)** | Full login / server-side auth                               | Delivered in `gantry/full-login`: password accounts seeded from `AUTH_BOOTSTRAP_USERS` or created by an admin, httpOnly DB-backed sessions, `/login`/`/me`/`/logout`, a global guard that rewrites actor/approver fields and enforces maker/checker/admin routes, and a demo-only audited override. Committed and pushed; opened as PR #13 after approval. | update #6/#12, Frontend "full login", §4.3                            |
-| **P20 (done)** | Gantry CI + integration tests                               | Delivered in `gantry/ci-integration`: `.github/workflows/ci.yml` runs API `bun run check` and web format/typecheck on PRs, plus an `integration` job with real API/worker against ephemeral Postgres/Redis; `docs/CI.md` documents the one-command local runner and the admin-only branch protection step. Also repaired the API dependency manifest and the out-of-order audit migrations so a fresh database can replay all 24 migrations. No PR opened yet. | §2 "no CI", §7                                                        |
+| **P20 (done)** | Gantry CI + integration tests                               | Delivered in `gantry/ci-integration`: `.github/workflows/ci.yml` runs API `bun run check` and web format/typecheck on PRs, plus an `integration` job with real API/worker against ephemeral Postgres/Redis; `docs/CI.md` documents the one-command local runner and the admin-only branch protection step. Also repaired the API dependency manifest and the out-of-order audit migrations so a fresh database can replay all 24 migrations. Committed and pushed, then opened as PR #14 after approval. | §2 "no CI", §7                                                        |
 
 **All P items are shipped.** The only outstanding action is the one-time admin step to require
 `checks` and `integration` on `main` (see `docs/CI.md`); no further P work is planned.
