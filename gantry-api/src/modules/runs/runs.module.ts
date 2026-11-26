@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ActivityModule } from '../activity';
 import { RunEventsStream } from '../events';
+import { IdentityModule } from '../identity';
 import { PreviewModule } from '../preview';
 import { RunsController } from './runs.controller';
 import { RunsService } from './runs.service';
 
 @Module({
-  imports: [PreviewModule, ActivityModule],
+  imports: [PreviewModule, ActivityModule, IdentityModule],
   controllers: [RunsController],
   providers: [RunsService, RunEventsStream],
   exports: [RunsService],

@@ -25,9 +25,11 @@ import { RunStatusBadge } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useActor } from "@/features/identity/actor";
 import { useNow } from "@/hooks/use-now";
 import { duration, firstLine, usd } from "@/lib/format";
 import { isActive } from "@/lib/run-status";
@@ -323,11 +325,49 @@ function ActionBar({ run }: { run: Run }) {
   const approveChange = useApproveChange(run.id);
   const [revising, setRevising] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [override, setOverride] = useState(false);
+  const [reason, setReason] = useState("");
+  const { actor, role } = useActor();
   const onError = (error: Error) => toast.error(error.message);
+  const needsReason = override && reason.trim().length < 3;
+  const approval = () => ({
+    approvedBy: actor,
+    override,
+    reason: reason.trim() || undefined,
+  });
+  const identity = (
+    <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+      <span>
+        Approving as <strong className="text-foreground">{actor}</strong> (
+        {role})
+      </span>
+      {run.requestedBy && (
+        <Badge variant="outline">Requested by {run.requestedBy}</Badge>
+      )}
+      <label className="flex items-center gap-1">
+        <input
+          type="checkbox"
+          checked={override}
+          onChange={(event) => setOverride(event.target.checked)}
+        />
+        Override four-eyes
+      </label>
+      {override && (
+        <Input
+          aria-label="Override reason"
+          className="h-7 w-52"
+          placeholder="Reason for override"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      )}
+    </div>
+  );
 
   if (run.status === "awaiting_plan_approval") {
     return (
       <div className="bg-card border-t px-6 py-3">
+        {!revising ? identity : null}
         {revising ? (
           <div className="flex flex-col gap-2">
             <Textarea
@@ -376,8 +416,8 @@ function ActionBar({ run }: { run: Run }) {
                 Request changes
               </Button>
               <Button
-                disabled={approvePlan.isPending}
-                onClick={() => approvePlan.mutate(undefined, { onError })}
+                disabled={approvePlan.isPending || needsReason}
+                onClick={() => approvePlan.mutate(approval(), { onError })}
               >
                 {approvePlan.isPending && <Spinner />}
                 Approve plan
@@ -392,25 +432,28 @@ function ActionBar({ run }: { run: Run }) {
 
   if (run.status === "awaiting_change_approval") {
     return (
-      <div className="bg-card flex items-center justify-between gap-4 border-t px-6 py-3">
-        <span className="text-muted-foreground text-xs">
-          Checker approved
-          {run.verifyPassed === null
-            ? ""
-            : run.verifyPassed
-              ? " and tests passed"
-              : ""}
-          . Approving pushes <span className="font-mono">{run.branch}</span> and
-          opens a pull request.
-        </span>
-        <Button
-          disabled={approveChange.isPending}
-          onClick={() => approveChange.mutate(undefined, { onError })}
-        >
-          {approveChange.isPending && <Spinner />}
-          <RiGitPullRequestLine data-icon="inline-start" />
-          Approve & open PR
-        </Button>
+      <div className="bg-card flex flex-col gap-2 border-t px-6 py-3">
+        {identity}
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-muted-foreground text-xs">
+            Checker approved
+            {run.verifyPassed === null
+              ? ""
+              : run.verifyPassed
+                ? " and tests passed"
+                : ""}
+            . Approving pushes <span className="font-mono">{run.branch}</span>{" "}
+            and opens a pull request.
+          </span>
+          <Button
+            disabled={approveChange.isPending || needsReason}
+            onClick={() => approveChange.mutate(approval(), { onError })}
+          >
+            {approveChange.isPending && <Spinner />}
+            <RiGitPullRequestLine data-icon="inline-start" />
+            Approve & open PR
+          </Button>
+        </div>
       </div>
     );
   }

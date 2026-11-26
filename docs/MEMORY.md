@@ -1,7 +1,7 @@
 # Project memory — WayaBank Automation (Gantry)
 
 > Durable state for the team and for agents. Update this file after every milestone.
-> Last updated: **2026-11-25**
+> Last updated: **2026-11-26**
 
 ## 0. Resume here (fresh session)
 
@@ -9,12 +9,14 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task (in order):**
+**Next task: P11 — alert rules/channels + CI security gating.** Start here. Every remaining
+gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead.
+P19 (full login) is optional for the demo; all other P items are still open.
 
-1. **P9 — deterministic 22-row audit scorecard: done** (see §5/§8). The read-only audit engine
-   now produces all 22 rows without any model call, so free-model rate limits can no longer
-   block the scorecard. "Assist to implement" still routes through the AI change pipeline. Next
-   milestone (P10): human roles / four-eyes approvals and rollout/rollback.
+**P10 — human roles / four-eyes approvals + rollout/rollback: done** (see §5/§8). Human
+identities (`user`/`checker`/`admin`), four-eyes enforcement on plan/change approvals with
+an audited override, and a deployment history with a four-eyes-gated rollback. Still
+auth-lite (no login).
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -23,7 +25,7 @@ import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
 `audit` role, `AuditReport`/`AuditItem`), `GET/POST /api/v1/repos/:id/audit` +
 `POST /api/v1/repos/:id/audit/assist`, `/repos/:id/audit` page with Assist + Re-run actions.
 
-**Adapter implementation checklist:**
+**Adapter implementation checklist — all done (kept for reference; do not redo):**
 
 - Add `gantry-api/src/modules/agents/opencode.adapter.ts` implementing `AgentAdapter`.
   Spawn `opencode run --model <model> --agent <agent> --format json --auto <prompt>` with
@@ -96,7 +98,8 @@ A working governed AI engineering workbench — not a mockup.
 | Guardrails: no default-branch writes, worktrees, budget/turn caps | Done | `workspaces.service.ts`, prompts |
 | Dashboard: overview, repos, modules, runs | Done | `gantry-web/src/features/` |
 
-Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. **No tests yet. No CI.**
+Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. 31 unit tests; **no CI**
+(P20).
 Stack: NestJS 11, Prisma/Postgres, Redis/BullMQ, React 19, Vite, TanStack Query.
 
 ## 3. Coverage against the MD's list
@@ -106,47 +109,47 @@ Legend: Done / Partial / Missing.
 ### Backend — existing live systems
 | # | Item | Status | Gap |
 |---|---|---|---|
-| 1 | Upload all repos | Partial | One-by-one connect; no org-wide/bulk import |
-| 2 | Auto testing | Partial | Tests run only during a change; no scheduled full-suite run |
-| 3 | Auto resolving | Partial | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix |
-| 4 | Auto deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8); no rollout/rollback |
+| 1 | Upload all repos | Partial | One-by-one + `gh repo list` bulk import done (P2); no scheduled re-sync (P14) |
+| 2 | Auto testing | Partial | Tests run only during a change; no scheduled full-suite run (P14) |
+| 3 | Auto resolving | Partial | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix (P15) |
+| 4 | Auto deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8), recorded rollout + four-eyes rollback (P10); no automated rollout policy (P13) |
 | 5 | AI maker/checker | Done | Real separation |
-| 6 | Human maker/checker | Partial | Approval gates, but one person, no roles/four-eyes, no `approvedBy` |
-| 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes |
-| 8 | Alerts | Missing | No alert rules/channels |
-| 9 | Security | Partial | Guardrails + deterministic static scan (P7); no runtime/WAF or CI gating |
-| 10 | Health check | Partial | `/health` (infra) + per-repo URL/command checks |
+| 6 | Human maker/checker | Partial | Roles + four-eyes with audited override (P10), separate plan/change stamps; still auth-lite, no login (P19) |
+| 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes; no rules/routing (P11) |
+| 8 | Alerts | Missing | No alert rules/channels (P11) |
+| 9 | Security | Partial | Guardrails + deterministic static scan (P7); no runtime/WAF (P12) or CI gate (P11) |
+| 10 | Health check | Partial | `/health` (infra) + per-repo URL/command checks; no scheduling (P11/P14) |
 
 ### Backend — systems needing update
 | # | Item | Status | Gap |
 |---|---|---|---|
 | 1 | Prompt for required update | Done | Free-text change request per module |
-| 2 | AI reviews system + proposes actions | Partial | Health notes only; no recommendations engine |
+| 2 | AI reviews system + proposes actions | Partial | Health notes only; no recommendations engine (P15) |
 | 3 | AI performs + requests review | Done | Maker → human approval |
-| 4 | Integrate + regression testing | Partial | One command; no coverage/regression baseline |
-| 5 | Human accept/reject/modify | Partial | Approve/revise/cancel; no inline edit of plan/diff |
-| 6 | View functions modular | Partial | Modules/features/stories/criteria/screens yes; still JSON blobs for features |
-| 7 | Update current function | Partial | Via prompt only, not structured editor |
+| 4 | Integrate + regression testing | Partial | One command; no coverage/regression baseline (P14) |
+| 5 | Human accept/reject/modify | Partial | Approve/revise/cancel; no inline edit of plan/diff (P17) |
+| 6 | View functions modular | Partial | Modules/features/stories/criteria/screens yes; still JSON blobs for stories/criteria (P17) |
+| 7 | Update current function | Partial | Via prompt only, not structured editor (P17) |
 | 8 | Maintain versioning | Done | `ModuleVersion` snapshots + read-only version diff (P8) |
 | 9 | Test run update | Done | Verify step |
-| 10 | Deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8); no rollout/rollback |
-| 11 | Live | Partial | Preview environment per change run |
-| 12 | Maker/checker | Done (AI) / Partial (human) | — |
-| 13 | Security | Partial | Static scan + assist implemented (P7); runtime checks still missing |
+| 10 | Deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8), history + rollback (P10); no automated rollout policy (P13) |
+| 11 | Live | Partial | Preview environment per change run (P13 gate optional) |
+| 12 | Maker/checker | Done (AI) / Partial (human) | Human login (P19) |
+| 13 | Security | Partial | Static scan + assist implemented (P7); runtime checks still missing (P12) |
 
 ### Backend — new systems / features / projects
 | # | Item | Status |
 |---|---|---|
-| 1 | Set up new requirements | Missing |
+| 1 | Set up new requirements | Missing (P16) |
 | 2 | Repos (create/scaffold) | Done (connect + `POST /repos/new`) |
-| 3 | Documentation generation | Missing |
-| 4 | User stories | Partial (index-generated) |
-| 5 | Acceptance criteria | Partial (plan-level only) |
-| 6 | Third-party API registry | Missing (endpoints not classified) |
-| 7 | Detailed requirements | Missing |
-| 8–10 | Build / test / integrate | Partial |
-| 11 | Preview + security checks | Partial (preview + static scan done; no scan gate in CI yet) |
-| 12 | Deployment | Partial (post-PR + manual; no rollout/rollback) |
+| 3 | Documentation generation | Missing (P16) |
+| 4 | User stories | Partial (index-generated; P17) |
+| 5 | Acceptance criteria | Partial (plan-level only; P17) |
+| 6 | Third-party API registry | Missing (endpoints not classified; P18) |
+| 7 | Detailed requirements | Missing (P16) |
+| 8–10 | Build / test / integrate | Partial (P14/P17) |
+| 11 | Preview + security checks | Partial (preview + static scan done; no scan gate in CI yet — P11) |
+| 12 | Deployment | Partial (post-PR + manual + rollback; no automated rollout — P13) |
 
 ### 22-row audit dashboard
 **Done (P9):** a deterministic read-only engine produces all 22 rows with status, score,
@@ -159,7 +162,9 @@ module stories/criteria and test cases are editable, module/feature rebuild is o
 results and an actor/time activity log are shown, plus version counts and a version diff (P8),
 preview, export/share (P4), a security scan page with severity filters and assist (P7), a
 manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per-row assist
-(P9). Missing: runtime security checks, rollout/rollback, human roles/four-eyes.
+(P9). Missing: runtime security checks (P12), CI gating (P11), full login (P19). Rollout/rollback
+with four-eyes is done (P10); the identity switcher in the header lets one person exercise both
+roles. Every open item is numbered P11–P20 in §9.
 
 ## 4. Structural blockers
 
@@ -174,10 +179,11 @@ manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per
    entity APIs are the edit path. `Module.features` / `Module.endpoints` JSON columns remain
    as denormalised snapshots for agent prompts and `ModuleVersion` history. Still blobs:
    `Module.userStories` / `acceptanceCriteria` string arrays.
-3. ✅ **Identity + activity log — done (P5).** `User` + `Run.approvedBy` from P2, plus
+3. ✅ **Identity + activity log — done (P5/P10).** `User` + `Run.approvedBy` from P2, plus
    `ActivityLog(actor, action, entityType, entityId, summary, before, after, at)` covering
-   catalog edits, test results and plan/change approvals. Still auth-lite: no login, so the
-   actor is supplied by the caller (default `user`) and four-eyes enforcement is not wired.
+   catalog edits, test results, approvals and overrides. Four-eyes is now enforced with an
+   audited override (P10); still auth-lite: no login, so the actor comes from the header
+   switcher / caller and defaults to `user`.
 
 ## 5. Demo plan (highest value first)
 
@@ -203,8 +209,7 @@ manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per
   `POST /api/v1/repos/:id/health`; smoke: URL check returned `ok`, `HTTP 200`)
 - Auth-lite: user identity + role, `approvedBy`, approver ≠ maker. ✅ (`User` model +
   `Run.approvedBy`/`approvedAt` + migration `20261125213600`; approve endpoints take an
-  optional approver id and record it. Note: four-eyes enforcement (maker must differ from
-  approver) still needs the maker identity — future work.)
+  optional approver id and record it. Four-eyes enforcement was completed in P10.)
 - `git init` + first commit (done 2026-11-25).
 
 **P3 — new project + versioning (complete 2026-11-25):**
@@ -305,7 +310,31 @@ manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per
   change run from the recommendation, so the AI pipeline remains the fix path.
 - Smoke (API :4101 + worker): `POST /repos/:id/audit` produced a 22-row scorecard with a
   persisted summary in ~1s; the smoke report was deleted afterwards.
-- Next: P10 — human roles / four-eyes approvals and rollout/rollback.
+
+**P10 — human roles / four-eyes approvals + rollout/rollback (complete 2026-11-26):**
+- Identity: `IdentityService` resolves caller names to `User` rows (auto-enrolls unknown
+  names with a default role); roles are `maker`/`checker`/`admin`. The web header has an
+  "Acting as" switcher so one person can exercise both sides of a four-eyes check.
+- Four-eyes: `Run.requestedBy` + separate `planApprovedAt` / `changeApprovedAt` stamps
+  (migration `20261126000000_add_roles_and_deployment_history`); the pure
+  `evaluateApproval` policy blocks self-approval and maker approvals, unless `override`
+  plus a reason of ≥3 characters is supplied. Every override is written to `ActivityLog`
+  as `approval.override`. `ApproveDto` now carries `approvedBy`/`override`/`reason`.
+- Rollout/rollback: new `Deployment` table (kind, status, SHA, previous SHA, command,
+  output, actor, approver, override, reason, timestamps). Manual and post-PR deploys
+  create rows; `POST /repos/:id/deployments/:id/rollback` runs the repo's `rollbackCommand`
+  with `$GANTRY_SHA` / `$GANTRY_PREVIOUS_SHA` / `$GANTRY_ENV`, requires a separate checker
+  (or audited override), marks the target rolled back and logs `repo.rolled_back`.
+  `evaluateRollback` is a pure guardrail; the missing `step_role` `'deploy'` enum value
+  was added in the same migration.
+- Web: actor switcher, approver/override controls on both approval gates, deployment
+  history table with Roll back buttons, and a Rollback command field in Run config.
+- Smoke (API :4101 + dev DB): self-approval returned 403; checker approval stamped both
+  timestamps; override without reason 403, with reason recorded `approval.override`.
+  Deploy recorded SHA/output, rollback by checker succeeded, self-rollback 403,
+  override rollback succeeded. All synthetic repos/runs/deployments/activity removed and
+  repo config restored. `bun run check` (31 tests) and Web typecheck/format clean.
+- Next: P11 — alert rules/channels and CI security gating; full login remains optional.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -365,13 +394,40 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Seventeen unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff, P9
-  audit rules) — no pipeline/API integration tests yet, so "auto testing" still means the
-  product's per-change verify step, not Gantry's CI.
+- Thirty-one unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff, P9
+  audit rules, P10 approval/rollback policies) — no pipeline/API integration tests yet (P20),
+  so "auto testing" still means the product's per-change verify step, not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (roadmap documented)
+- Added §9: every remaining gap from §3/§7 is now numbered P11–P20, with P11 (alert rules +
+  CI security gate) marked as the next task in §0. Added P references to the §3 tables.
+- Marked stale checklist rows done (OpenCode adapter / `AGENT_DRIVER`, bulk `gh repo list`
+  import) and corrected "no tests yet" to 31 unit tests + no CI (P20). Docs-only change;
+  no code or migration.
+
+### 2026-11-26 (P10 complete — four-eyes approvals + rollout/rollback)
+- Branch `gantry/roles-rollback` from `origin/main` (local `main` was 10 commits behind;
+  not touched). No PR opened; no AI attribution in code or commits.
+- API: `modules/identity/` (policy + `IdentityService`), `modules/deployments/`
+  (pure rollback guardrail), `Run.requestedBy`/split approval stamps, `ApproveDto`
+  override/reason, `Deployment` history + deploy/rollback endpoints, pipeline deploy
+  records a deployment and activity entry, `runShell` accepts extra env vars.
+- Migration `20261126000000_add_roles_and_deployment_history` applied to the dev DB;
+  adds `deployments`, repo `rollback_command`, run identity/approval columns and the
+  missing `step_role` `'deploy'` enum value.
+- Web: header identity switcher (`features/identity/actor.tsx`), approval controls with
+  override reason on both gates, deployment history with Roll back action, rollback
+  command config, new `Deployment`/identity types.
+- Live smoke on :4101: self-approval 403, checker approval stamped plan/change times,
+  override enforcement and audit entries, deploy SHA capture, checker rollback 201,
+  self-rollback 403, override rollback 201. All smoke rows removed; repo config restored.
+- API `bun run check` 31 tests; Web `typecheck`/`format:check` clean. Note: `gantry-api`
+  `package.json` has no dependency declarations (only `bun.lock`), so this worktree uses
+  a local symlink to the installed `node_modules` from the main worktree.
 
 ### 2026-11-25 (P9 complete — deterministic 22-row audit scorecard)
 - Branch `gantry/audit-scorecard` from `main`; P9 landed via PR #3 (commit `242dd6e`).
@@ -599,3 +655,31 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   (retried as `opencode/deepseek-v4.1-flash-free`) but OpenCode's account free-limit was hit
   (`provider.free-limit`, 429, retryAfterMs ≈ 51 min). Flow up to the provider call is
   verified; full item generation still needs a working model (see fallback ladder, §6).
+
+## 9. Open work as numbered P items (start at P11)
+
+Every remaining gap in §3/§7 now has a P number. A fresh session should pick the lowest
+uncompleted P, create a `gantry/*` worktree from `origin/main`, and repeat the P5–P10 pattern:
+pure policy + unit tests → API → web → live smoke on :4101 with synthetic rows cleaned up →
+update this file → commit and push. **Do not open a PR without a person's approval.** Do not
+invent new P numbers — add genuinely new gaps to this table instead.
+
+| P | Item | Done when | Gap source (§3 unless noted) |
+|---|---|---|---|
+| **P11** | Alert rules + CI security gate | Alert rules with triggers (status change, failed verify, health down, critical finding), in-app/Slack routing and dedupe; a gate that blocks deploy/merge on critical findings and shows gate status in the UI. **Start here.** This is the *product* gate for scanned repos; Gantry's own CI is P20. | existing #7/#8/#9, update #13, new #11, Frontend "CI gating" |
+| **P12** | Runtime security checks | Scheduled/on-demand checks of live code and deployed environments (secret leakage, dependency CVEs, runtime/WAF-style rules), shown on the Security page with Assist reuse. | existing #9, update #13, Frontend "runtime security checks" |
+| **P13** | Automated rollout policy | Configurable auto-deploy after a green PR/merge (environment, health gate, recorded approval) plus automatic rollback on failed health check, built on the P10 `Deployment` history and four-eyes rules. | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
+| **P14** | Scheduled tests + regression baseline | Periodic full-suite runs per repo, a stored coverage/regression baseline with a per-run diff, and scheduled re-sync of the connected repo list. | existing #1/#2, update #4, new #8–10 |
+| **P15** | Autonomous resolution | A bounded auto-fix loop beyond the current 3 maker retries, with cost/turn caps and human approval before PR; also a recommendations engine that proposes fixes from health/test signals. Never writes to the default branch. | existing #3, update #2 |
+| **P16** | Requirements + documentation generation | First-class `Requirement`/`Document` entities with CRUD and generation via the change pipeline, linked to modules/stories; covers "set up new requirements", "detailed requirements" and "documentation generation". | new #1/#3/#7 |
+| **P17** | Structured editing (stories, criteria, function, plan/diff) | Replace the `Module.userStories`/`acceptanceCriteria` JSON blobs with first-class rows and an editor; add a structured "update a function" path and inline editing of plan/diff before approval. | update #5/#6/#7, new #4/#5, §4.2 |
+| **P18** | Third-party API registry | Classify endpoints internal vs consumed third-party; a registry of provider, auth, owner and docs, linked to modules. | new #6 |
+| **P19** | Full login / server-side auth | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo. | update #6/#12, Frontend "full login", §4.3 |
+| **P20** | Gantry CI + integration tests | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch. | §2 "no CI", §7 |
+
+**Rough priority:** P11 → P12 → P13 → P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last,
+optional for the demo). If the demo is imminent, ship P11's alert rules first and stop.
+
+**Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
+Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and
+separate from the maker; no AI attribution in commits or PRs; `.env` stays gitignored.

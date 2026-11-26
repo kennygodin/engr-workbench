@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -22,6 +23,12 @@ export class CreateChangeRunDto {
   @MinLength(5)
   @MaxLength(8000)
   prompt: string;
+
+  /** Human identity making the request; used to enforce four-eyes approvals. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  requestedBy?: string;
 }
 
 export class RevisePlanDto {
@@ -31,12 +38,24 @@ export class RevisePlanDto {
   feedback: string;
 }
 
-/** Approver's user id on approve endpoints (auth-lite). */
+/** Approver identity on the approve endpoints (auth-lite). */
 export class ApproveDto {
+  /** User id or name; "checker" and "admin" identities can approve. */
   @IsOptional()
   @IsString()
   @MaxLength(100)
   approvedBy?: string;
+
+  /** Required when approving your own work or using a maker identity. */
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  /** Audited explanation for an override. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
 
 /** Optional overrides for a preview environment (P4). */

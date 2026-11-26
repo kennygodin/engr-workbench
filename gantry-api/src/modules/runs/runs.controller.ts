@@ -79,7 +79,7 @@ export class RunsController {
 
   @Post(':id/plan/approve')
   approvePlan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) {
-    return this.runs.approvePlan(id, dto.approvedBy);
+    return this.runs.approvePlan(id, dto);
   }
 
   @Post(':id/plan/revise')
@@ -95,7 +95,7 @@ export class RunsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApproveDto,
   ) {
-    return this.runs.approveChange(id, dto.approvedBy);
+    return this.runs.approveChange(id, dto);
   }
 
   @Post(':id/cancel')

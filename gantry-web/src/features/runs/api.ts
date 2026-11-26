@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useActor } from "@/features/identity/actor";
 import { API_BASE, api } from "@/lib/api-client";
 import { isActive } from "@/lib/run-status";
 import type { Run, RunEvent } from "@/lib/types";
@@ -78,11 +79,18 @@ function useRunAction<TBody = void>(runId: string, path: string) {
   });
 }
 
-export const useApprovePlan = (id: string) => useRunAction(id, "plan/approve");
+export type ApprovalInput = {
+  approvedBy: string;
+  override?: boolean;
+  reason?: string;
+};
+
+export const useApprovePlan = (id: string) =>
+  useRunAction<ApprovalInput>(id, "plan/approve");
 export const useRevisePlan = (id: string) =>
   useRunAction<{ feedback: string }>(id, "plan/revise");
 export const useApproveChange = (id: string) =>
-  useRunAction(id, "change/approve");
+  useRunAction<ApprovalInput>(id, "change/approve");
 export const useCancelRun = (id: string) => useRunAction(id, "cancel");
 export const useRetryRun = (id: string) => useRunAction(id, "retry");
 
@@ -103,12 +111,13 @@ export function useStopPreview(id: string) {
 
 export function useCreateChangeRun() {
   const client = useQueryClient();
+  const { actor } = useActor();
   return useMutation({
     mutationFn: (input: {
       repoId: string;
       moduleId?: string;
       prompt: string;
-    }) => api.post<Run>("/runs", input),
+    }) => api.post<Run>("/runs", { ...input, requestedBy: actor }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ["runs"], exact: false }),
   });

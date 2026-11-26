@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import type { GithubRepo, Repo, Run } from "@/lib/types";
+import type { Deployment, GithubRepo, Repo, Run } from "@/lib/types";
 
 const BUSY = ["pending", "cloning", "indexing"];
 
@@ -85,6 +85,7 @@ export type RunConfig = Pick<
   | "testCommand"
   | "deployCommand"
   | "deployEnvironment"
+  | "rollbackCommand"
   | "previewCommand"
   | "previewPort"
 >;
@@ -98,16 +99,58 @@ export function useUpdateRunConfig(id: string) {
   });
 }
 
-/** Runs the repo's deployCommand and refreshes the recorded result (P8). */
+export type DeployInput = {
+  actor: string;
+  approvedBy?: string;
+  override?: boolean;
+  reason?: string;
+};
+
+function invalidateDeploy(
+  client: ReturnType<typeof useQueryClient>,
+  id: string,
+) {
+  void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+  void client.invalidateQueries({ queryKey: ["repos"] });
+  void client.invalidateQueries({ queryKey: ["repos", id, "activity"] });
+  void client.invalidateQueries({ queryKey: ["repos", id, "deployments"] });
+}
+
+/** Runs the repo's deployCommand and records a deployment (P8/P10). */
 export function useDeployRepo(id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<Repo>(`/repos/${id}/deploy`),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
-      void client.invalidateQueries({ queryKey: ["repos"] });
-      void client.invalidateQueries({ queryKey: ["repos", id, "activity"] });
-    },
+    mutationFn: (input: DeployInput) =>
+      api.post<Repo>(`/repos/${id}/deploy`, input),
+    onSuccess: () => invalidateDeploy(client, id),
+  });
+}
+
+/** Deployment history for the repo (P10). */
+export function useDeployments(id: string) {
+  return useQuery({
+    queryKey: ["repos", id, "deployments"],
+    queryFn: () => api.get<Deployment[]>(`/repos/${id}/deployments`),
+    refetchInterval: 15_000,
+  });
+}
+
+/** Reverses a deployment with the repo's rollbackCommand (P10). */
+export function useRollbackRepo(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deploymentId,
+      input,
+    }: {
+      deploymentId: string;
+      input: DeployInput;
+    }) =>
+      api.post<Repo>(
+        `/repos/${id}/deployments/${deploymentId}/rollback`,
+        input,
+      ),
+    onSuccess: () => invalidateDeploy(client, id),
   });
 }
 
