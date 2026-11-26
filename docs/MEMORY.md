@@ -496,6 +496,11 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   markdown export verified, activity entries recorded, and a bad provider link rejected (400).
   The synthetic repo and all registry rows were deleted. API `bun run check` passed 129 tests
   (16 P18); web typecheck/format are clean.
+- TypeScript 6 follow-up: `gantry-api/tsconfig.json` now sets `rootDir: "./src"` so an emitting
+  `tsc -p tsconfig.json` no longer fails with TS5011 ("common source directory ... rootDir ...
+  must be explicitly set"). `tsconfig.build.json` now excludes `**/*.test.ts` as well as
+  `**/*.spec.ts`, so `bun run build` no longer tries to compile Bun test files. Verified API
+  emit, `bun run build`, `bun run check`, and web typecheck/format/build after the change.
 
 ### 2026-11-26 (P17 complete — structured editing)
 
