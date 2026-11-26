@@ -25,6 +25,7 @@ import type {
   SecurityFinding,
   SecuritySeverity,
 } from "@/lib/types";
+import { RuntimeChecksPanel } from "../components/runtime-checks-panel";
 import {
   SecurityGateBadge,
   SecurityGateBanner,
@@ -97,8 +98,8 @@ export function SecurityPage() {
           { label: repo.data.fullName, to: `/repos/${repoId}` },
           { label: "Security" },
         ]}
-        title="Security scan"
-        description="Static checks for hard-coded secrets, unsafe code patterns, dependency hygiene and repo config. No AI model required."
+        title="Security"
+        description="Static checks for hard-coded secrets, unsafe code patterns and dependency hygiene, plus live runtime checks of the deployed URL. No AI model required."
         meta={
           <>
             <RepoStatusBadge status={repo.data.status} />
@@ -247,6 +248,9 @@ export function SecurityPage() {
             }
           />
         )}
+      </div>
+      <div className="p-6 pt-0">
+        <RuntimeChecksPanel repo={repo.data} ignore={ignore} />
       </div>
     </>
   );

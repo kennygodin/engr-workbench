@@ -42,6 +42,8 @@ export type Repo = {
   lastHealthAt: string | null;
   lastHealthStatus: string | null;
   lastHealthOutput: string | null;
+  runtimeCheckUrl: string | null;
+  runtimeCheckEnabled: boolean;
   lastDeployAt: string | null;
   lastDeployStatus: string | null;
   lastDeployOutput: string | null;
@@ -305,6 +307,8 @@ export type SecuritySeverity = "critical" | "high" | "medium" | "low" | "info";
 
 export type SecurityCategory = "secret" | "sast" | "dependency" | "config";
 
+export type SecurityReportKind = "static" | "runtime" | string;
+
 export type SecurityFinding = {
   id: string;
   reportId: string;
@@ -324,6 +328,8 @@ export type SecurityFinding = {
 export type SecurityReport = {
   id: string;
   repoId: string;
+  kind: SecurityReportKind;
+  targetUrl: string | null;
   status: "pending" | "scanning" | "completed" | "failed";
   summary: string | null;
   scannedSha: string | null;

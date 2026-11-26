@@ -15,6 +15,8 @@ const SEVERITY_RANK: Record<string, number> = {
 export type GateFinding = { severity: string; ignored?: boolean | null };
 
 export type GateReport = {
+  /** Runtime reports (P12) are informational and never gate a deployment. */
+  kind?: string | null;
   status: string;
   findings: GateFinding[];
 } | null;
@@ -43,6 +45,15 @@ export function evaluateSecurityGate(
 ): GateDecision {
   const minSeverity = options.minSeverity ?? 'critical';
   const threshold = severityRank(minSeverity);
+
+  if (report?.kind && report.kind !== 'static') {
+    return {
+      allowed: true,
+      code: 'allowed',
+      reason: 'Runtime checks are informational and do not block deployments.',
+      blockingCount: 0,
+    };
+  }
 
   if (!report) {
     return options.requireScan

@@ -6,6 +6,7 @@ export const QUEUES = {
   PIPELINE: 'pipeline',
   AUDIT: 'audit',
   SECURITY: 'security',
+  RUNTIME_SECURITY: 'runtime_security',
 } as const;
 
 export const PIPELINE_JOBS = {
@@ -17,6 +18,7 @@ export const PIPELINE_JOBS = {
 export type RunJob = { runId: string };
 export type AuditJob = { reportId: string };
 export type SecurityJob = { reportId: string };
+export type RuntimeSecurityJob = { reportId: string };
 
 /**
  * Agent jobs are expensive and not safe to replay blindly, so they run once.

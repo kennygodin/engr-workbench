@@ -31,6 +31,10 @@ export const gantryConfig = registerAs('gantry', () => {
     securityGateMinSeverity:
       process.env.SECURITY_GATE_MIN_SEVERITY ?? 'critical',
     securityGateRequireScan: process.env.SECURITY_GATE_REQUIRE_SCAN === 'true',
+    /** 0 disables the scheduler; on-demand checks still work (P12). */
+    runtimeCheckIntervalMinutes: Number(
+      process.env.RUNTIME_SECURITY_INTERVAL_MINUTES ?? 0,
+    ),
     agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
     agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
     agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
