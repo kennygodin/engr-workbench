@@ -3,10 +3,11 @@
 export type RepoStatus =
   "pending" | "cloning" | "indexing" | "ready" | "failed";
 export type ModuleHealth = "good" | "warning" | "critical" | "unknown";
-export type RunKind = "index" | "change" | "rebuild";
+export type RunKind = "index" | "change" | "rebuild" | "generate";
 export type RunStatus =
   | "queued"
   | "indexing"
+  | "generating"
   | "planning"
   | "awaiting_plan_approval"
   | "making"
@@ -19,7 +20,14 @@ export type RunStatus =
   | "failed"
   | "cancelled";
 export type StepRole =
-  "index" | "plan" | "maker" | "checker" | "verify" | "pr" | "deploy";
+  | "index"
+  | "generate"
+  | "plan"
+  | "maker"
+  | "checker"
+  | "verify"
+  | "pr"
+  | "deploy";
 export type StepStatus = "running" | "succeeded" | "failed";
 
 export type Repo = {
@@ -235,6 +243,46 @@ export type AutonomyOverview = {
   policy: AutoFixPolicy;
   recommendations: Recommendation[];
   autoFixRuns: AutoFixRun[];
+};
+
+/** First-class requirements and documents with generation runs (P16). */
+export type RequirementStatus = "draft" | "approved" | "implemented" | string;
+export type Requirement = {
+  id: string;
+  repoId: string;
+  moduleId: string | null;
+  key: string;
+  title: string;
+  body: string;
+  story: string | null;
+  acceptanceCriteria: string[];
+  status: RequirementStatus;
+  source: "manual" | "generated" | string;
+  generatedByRunId: string | null;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+  module?: { name: string } | null;
+};
+
+export type Document = {
+  id: string;
+  repoId: string;
+  moduleId: string | null;
+  requirementId: string | null;
+  generatedByRunId: string | null;
+  kind: string;
+  title: string;
+  content: string;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+  module?: { name: string } | null;
+};
+
+export type RequirementsOverview = {
+  requirements: Requirement[];
+  documents: Document[];
 };
 
 export type Feature = {

@@ -27,6 +27,8 @@ export class PipelineProcessor extends WorkerHost {
         return this.pipeline.execute(job.data.runId);
       case PIPELINE_JOBS.OPEN_PR:
         return this.pipeline.openPr(job.data.runId);
+      case PIPELINE_JOBS.GENERATE:
+        return this.pipeline.generate(job.data.runId);
       default:
         throw new Error(`Unknown pipeline job ${job.name}`);
     }

@@ -59,6 +59,8 @@ enum RunKind {
   index
   change
   rebuild
+  /// P16: generate requirements and documentation without changing code.
+  generate
 
   @@map("run_kind")
 }
@@ -66,6 +68,7 @@ enum RunKind {
 enum RunStatus {
   queued
   indexing
+  generating
   planning
   awaiting_plan_approval
   making
@@ -83,6 +86,7 @@ enum RunStatus {
 
 enum StepRole {
   index
+  generate
   plan
   maker
   checker
@@ -187,6 +191,8 @@ model Repo {
   testBaseline TestBaseline?
   recommendations Recommendation[]
   autoFixRuns   AutoFixRun[]
+  requirements  Requirement[]
+  documents     Document[]
 
   @@map("repos")
 }
@@ -219,6 +225,8 @@ model Module {
   featureEntities Feature[]
   endpointEntities Endpoint[]
   testCases TestCase[]
+  requirements Requirement[]
+  documents Document[]
   createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   repo Repo  @relation(fields: [repoId], references: [id], onDelete: Cascade)
@@ -451,6 +459,61 @@ model AutoFixRun {
   @@map("auto_fix_runs")
 }
 
+/// A first-class, detailed requirement for a repo/module (P16). `story` links to
+/// an indexed user-story string; no code is changed to create or generate one.
+model Requirement {
+  id                 String   @id @default(uuid()) @db.Uuid
+  repoId             String   @map("repo_id") @db.Uuid
+  moduleId           String?  @map("module_id") @db.Uuid
+  key                String
+  title              String
+  body               String
+  /// Exact user story from Module.userStories or a feature's stories, when linked.
+  story              String?
+  acceptanceCriteria String[] @default([]) @map("acceptance_criteria")
+  /// "draft", "approved" or "implemented" (string so demo statuses stay flexible).
+  status             String   @default("draft")
+  /// "manual" or "generated".
+  source             String   @default("manual")
+  generatedByRunId   String?  @map("generated_by_run_id") @db.Uuid
+  actor              String   @default("user")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo           Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  module         Module?    @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  generatedByRun Run?       @relation("RequirementGenerationRun", fields: [generatedByRunId], references: [id], onDelete: SetNull)
+  documents      Document[]
+
+  @@unique([repoId, key])
+  @@index([repoId, createdAt])
+  @@map("requirements")
+}
+
+/// A generated or hand-written product document, linked to requirements (P16).
+model Document {
+  id               String   @id @default(uuid()) @db.Uuid
+  repoId           String   @map("repo_id") @db.Uuid
+  moduleId         String?  @map("module_id") @db.Uuid
+  requirementId    String?  @map("requirement_id") @db.Uuid
+  generatedByRunId String?  @map("generated_by_run_id") @db.Uuid
+  /// "requirements", "architecture", "user_guide" or "api" (free text for new kinds).
+  kind             String   @default("requirements")
+  title            String
+  content          String
+  actor            String   @default("user")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo           Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  module         Module?      @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  requirement    Requirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+  generatedByRun Run?         @relation("DocumentGenerationRun", fields: [generatedByRunId], references: [id], onDelete: SetNull)
+
+  @@index([repoId, createdAt])
+  @@map("documents")
+}
+
 /// Who changed what, when — the catalog activity log (P5).
 model ActivityLog {
   id         String   @id @default(uuid()) @db.Uuid
@@ -550,6 +613,8 @@ model Run {
   testResults TestResult[]
   approver User?     @relation(fields: [approvedBy], references: [id], onDelete: SetNull)
   autoFixRuns AutoFixRun[]
+  generatedRequirements Requirement[] @relation("RequirementGenerationRun")
+  generatedDocuments Document[] @relation("DocumentGenerationRun")
 
   @@index([repoId, createdAt])
   @@map("runs")

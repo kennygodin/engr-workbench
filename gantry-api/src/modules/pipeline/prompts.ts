@@ -194,6 +194,45 @@ ${input.plan.acceptanceCriteria.map((c) => `- [x] ${c}`).join('\n')}
 Opened by Gantry (run \`${input.runId}\`). Reviewed and approved by a person before this PR was opened.`;
 }
 
+export const GENERATION_INSTRUCTIONS = `You are the Gantry requirements writer. You read the repository and its indexed catalog and turn them into detailed, checkable requirements and product documents.
+You never modify files, run commands that change files, commit, push or open a PR. A person reviews and edits what you write in Gantry.`;
+
+export type GenerationInput = {
+  repo: RepoContext;
+  module: (ModuleContext & { userStories?: string[] }) | null;
+  mode: string;
+  requirement: {
+    key: string;
+    title: string;
+    body: string;
+    story: string | null;
+    acceptanceCriteria: string[];
+  } | null;
+  existing: Array<{ key: string; title: string }>;
+};
+
+/** Read-only prompt for P16 generation runs; the output is stored as DB rows. */
+export function generationPrompt(input: GenerationInput) {
+  const focus =
+    input.mode === 'documentation'
+      ? 'Write product documentation based on the catalog and existing requirements. Put detailed prose in `documents`; leave `requirements` empty.'
+      : input.mode === 'both'
+        ? 'Write both detailed requirements and product documentation.'
+        : 'Write detailed requirements. Put the work in `requirements`; add a concise requirements document only when useful.';
+  const stories = (input.module?.userStories ?? []).map(
+    (story) => `- ${story}`,
+  );
+  return `Generate ${input.mode} for ${input.repo.fullName} from the current directory (current default branch).
+${input.module ? `\n${moduleBlock(input.module)}\n` : 'No module was selected; cover the repository as a whole.'}
+${stories.length ? `\nIndexed user stories (link by returning the exact text):\n${stories.join('\n')}\n` : ''}
+${input.requirement ? `\nElaborate this existing requirement:\n${JSON.stringify(input.requirement, null, 2)}\n` : ''}
+${input.existing.length ? `\nRequirements already recorded (do not duplicate):\n${input.existing.map((item) => `- ${item.key}: ${item.title}`).join('\n')}\n` : ''}
+${repoBlock(input.repo)}
+
+Read the relevant code and manifests first. ${focus}
+Every requirement needs a title, detailed body (behaviour, constraints, edge cases) and checkable acceptance criteria. Use an empty string for an unknown key or story. Do not invent endpoints, tests or features that are not in the repository. Return only the JSON object.`;
+}
+
 function moduleBlock(module: ModuleContext) {
   return `<module name="${module.name}">
 ${module.summary}
