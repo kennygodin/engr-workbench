@@ -474,7 +474,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   catalogue with auth/docs defaults, deterministic internal vs third-party classification from
   route text, provider slug/auth helpers, registry summary counts, and preservation of a
   person's fields across re-index. A further 2 tests in `endpoint-sync.test.ts` exercise the
-  extracted indexer sync with a fake transaction.
+  extracted indexer sync with a fake transaction, and 3 DTO tests cover blank docs URLs being
+  converted to `null` while non-URLs are rejected.
 - Migration `20261126194500_add_api_registry`: repo-scoped `api_providers` table (name/slug,
   auth, owner, docs URL, description, actor) plus `endpoints.kind`, `notes` and `provider_id`
   with a `SET NULL` FK. Applied to the dev DB; Prisma client regenerated.
@@ -493,8 +494,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Live smoke on :4101 + dev DB with a synthetic repo/module: 3 endpoints classified from text,
   suggestions applied (Stripe auto-registered), a custom provider linked manually with notes,
   markdown export verified, activity entries recorded, and a bad provider link rejected (400).
-  The synthetic repo and all registry rows were deleted. API `bun run check` passed 126 tests
-  (13 P18); web typecheck/format are clean.
+  The synthetic repo and all registry rows were deleted. API `bun run check` passed 129 tests
+  (16 P18); web typecheck/format are clean.
 
 ### 2026-11-26 (P17 complete — structured editing)
 

@@ -132,10 +132,15 @@ export class ApiRegistryService {
     });
     if (!provider) throw new NotFoundException('API provider not found');
     const data: Prisma.ApiProviderUpdateInput = {};
-    if (dto.name !== undefined) data.name = dto.name.trim();
+    if (dto.name !== undefined) {
+      if (!dto.name.trim()) {
+        throw new BadRequestException('Provider name must not be blank');
+      }
+      data.name = dto.name.trim();
+    }
     if (dto.auth !== undefined) data.auth = dto.auth;
     if (dto.owner !== undefined) data.owner = dto.owner.trim() || null;
-    if (dto.docsUrl !== undefined) data.docsUrl = dto.docsUrl.trim() || null;
+    if (dto.docsUrl !== undefined) data.docsUrl = dto.docsUrl?.trim() || null;
     if (dto.description !== undefined) {
       data.description = dto.description.trim() || null;
     }

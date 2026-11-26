@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
@@ -42,10 +43,13 @@ export class CreateProviderDto extends ActorDto {
   @MaxLength(120)
   owner?: string;
 
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && !value.trim() ? null : value,
+  )
   @IsOptional()
   @IsUrl({ require_tld: false })
   @MaxLength(500)
-  docsUrl?: string;
+  docsUrl?: string | null;
 
   @IsOptional()
   @IsString()
@@ -68,10 +72,13 @@ export class UpdateProviderDto extends ActorDto {
   @MaxLength(120)
   owner?: string;
 
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && !value.trim() ? null : value,
+  )
   @IsOptional()
   @IsUrl({ require_tld: false })
   @MaxLength(500)
-  docsUrl?: string;
+  docsUrl?: string | null;
 
   @IsOptional()
   @IsString()
