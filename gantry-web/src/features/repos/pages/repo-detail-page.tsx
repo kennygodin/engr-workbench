@@ -41,9 +41,15 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
+import { AlertsPanel } from "@/features/alerts/components/alerts-panel";
 import { ACTORS, useActor } from "@/features/identity/actor";
 import { useModules } from "@/features/modules/api";
 import { AuditPage } from "@/features/audit/pages/audit-page";
+import {
+  SecurityGateBadge,
+  SecurityGateBanner,
+} from "@/features/security/components/security-gate";
+import { useSecurityGate } from "@/features/security/api";
 import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
@@ -93,6 +99,7 @@ export function RepoDetailPage() {
         meta={
           <>
             <RepoStatusBadge status={data.status} />
+            <SecurityGateBadge repoId={data.id} />
             <span className="flex items-center gap-1">
               <RiGitBranchLine className="size-3.5" />
               {data.defaultBranch}@{shortSha(data.lastIndexedSha)}
@@ -185,6 +192,7 @@ export function RepoDetailPage() {
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="security">Security</TabsTrigger>
+            <TabsTrigger value="alerts">Alerts</TabsTrigger>
             <TabsTrigger value="deploy">Deploy</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
             <TabsTrigger value="config">Run config</TabsTrigger>
@@ -289,6 +297,10 @@ export function RepoDetailPage() {
             <SecurityPage />
           </TabsContent>
 
+          <TabsContent value="alerts" className="pt-4">
+            <AlertsPanel repoId={data.id} />
+          </TabsContent>
+
           <TabsContent value="deploy" className="pt-4">
             <DeployPanel repo={data} />
           </TabsContent>
@@ -311,6 +323,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
   const deploy = useDeployRepo(repo.id);
   const deployments = useDeployments(repo.id);
   const rollback = useRollbackRepo(repo.id);
+  const gate = useSecurityGate(repo.id);
   const { actor } = useActor();
   const [approver, setApprover] = useState(actor);
   const [override, setOverride] = useState(false);
@@ -327,6 +340,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
+      <SecurityGateBanner repoId={repo.id} />
       <Card>
         <CardHeader>
           <CardTitle>Deploy</CardTitle>
@@ -369,7 +383,11 @@ function DeployPanel({ repo }: { repo: Repo }) {
           )}
           <Button
             className="self-start"
-            disabled={!repo.deployCommand || deploy.isPending}
+            disabled={
+              !repo.deployCommand ||
+              deploy.isPending ||
+              gate.data?.allowed === false
+            }
             onClick={() =>
               deploy.mutate(
                 { actor },
@@ -477,7 +495,8 @@ function DeployPanel({ repo }: { repo: Repo }) {
                             disabled={
                               !repo.rollbackCommand ||
                               rollback.isPending ||
-                              needsReason
+                              needsReason ||
+                              gate.data?.allowed === false
                             }
                             onClick={() =>
                               rollback.mutate(

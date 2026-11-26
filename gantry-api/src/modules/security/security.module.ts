@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AlertsModule } from '../alerts';
 import { ActivityModule } from '../activity';
 import { RunsModule } from '../runs';
 import { WorkspacesModule } from '../workspaces';
@@ -7,7 +8,7 @@ import { SecurityService } from './security.service';
 
 @Module({
   controllers: [SecurityController],
-  imports: [ActivityModule, RunsModule, WorkspacesModule],
+  imports: [AlertsModule, ActivityModule, RunsModule, WorkspacesModule],
   providers: [SecurityService],
   exports: [SecurityService],
 })

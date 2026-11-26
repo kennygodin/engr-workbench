@@ -5,6 +5,7 @@ import type {
   StepRole,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { AlertsService } from '../alerts';
 import { NotificationsService } from '../notifications';
 import { RunEventsService } from './run-events.service';
 
@@ -31,6 +32,7 @@ export class RunStateService {
     private readonly prisma: PrismaService,
     private readonly events: RunEventsService,
     private readonly notifications: NotificationsService,
+    private readonly alerts: AlertsService,
   ) {}
 
   async setStatus(
@@ -38,7 +40,7 @@ export class RunStateService {
     status: RunStatus,
     extra: Prisma.RunUpdateInput = {},
   ) {
-    await this.prisma.run.update({
+    const run = await this.prisma.run.update({
       where: { id: runId },
       data: { ...extra, status },
     });
@@ -48,6 +50,18 @@ export class RunStateService {
       data: { status },
     });
     void this.notifications.run(runId, status);
+    if (status === 'failed') {
+      void this.alerts.emit({
+        trigger: 'run_failed',
+        severity: 'critical',
+        repoId: run.repoId,
+        entityType: 'run',
+        entityId: runId,
+        title: 'Run failed',
+        summary: `${run.kind} run ${runId.slice(0, 8)} failed: ${STATUS_LABELS[status]}`,
+        data: { status, runKind: run.kind },
+      });
+    }
   }
 
   async isCancelled(runId: string) {
@@ -109,6 +123,24 @@ export class RunStateService {
         costUsd: cost,
       },
     });
+    if (step.role === 'verify' && !result.ok) {
+      const run = await this.prisma.run.findUnique({
+        where: { id: runId },
+        select: { repoId: true },
+      });
+      if (run) {
+        void this.alerts.emit({
+          trigger: 'verify_failed',
+          severity: 'warning',
+          repoId: run.repoId,
+          entityType: 'run',
+          entityId: runId,
+          title: 'Verification failed',
+          summary: `Verify attempt ${step.attempt} failed: ${result.summary.slice(0, 300)}`,
+          data: { attempt: step.attempt, stepId },
+        });
+      }
+    }
     return step;
   }
 }

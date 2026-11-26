@@ -316,6 +316,8 @@ export type SecurityFinding = {
   line: number | null;
   evidence: string | null;
   recommendation: string | null;
+  ignored: boolean;
+  ignoredAt: string | null;
   createdAt: string;
 };
 
@@ -328,4 +330,67 @@ export type SecurityReport = {
   error: string | null;
   createdAt: string;
   findings: SecurityFinding[];
+};
+
+export type AlertTrigger =
+  | "run_failed"
+  | "verify_failed"
+  | "health_down"
+  | "critical_finding"
+  | "any"
+  | string;
+
+export type AlertSeverity = "info" | "warning" | "critical" | string;
+
+export type AlertChannel = "in_app" | "slack" | string;
+
+export type AlertRule = {
+  id: string;
+  repoId: string;
+  name: string;
+  trigger: AlertTrigger;
+  severity: AlertSeverity;
+  channels: AlertChannel[];
+  cooldownMinutes: number;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Alert = {
+  id: string;
+  repoId: string;
+  ruleId: string | null;
+  trigger: AlertTrigger;
+  severity: AlertSeverity;
+  title: string;
+  summary: string;
+  entityType: string;
+  entityId: string;
+  dedupeKey: string;
+  channels: AlertChannel[];
+  status: "open" | "resolved" | string;
+  data: Record<string, unknown> | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export type SecurityGateStatus = {
+  allowed: boolean;
+  code:
+    | "allowed"
+    | "no_scan"
+    | "scan_in_progress"
+    | "scan_failed"
+    | "findings"
+    | string;
+  reason: string;
+  blockingCount: number;
+  report: {
+    id: string;
+    status: string;
+    createdAt: string;
+    scannedSha: string | null;
+    summary: string | null;
+  } | null;
 };

@@ -9,9 +9,14 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P11 — alert rules/channels + CI security gating.** Start here. Every remaining
-gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead.
-P19 (full login) is optional for the demo; all other P items are still open.
+**Next task: P12 — runtime security checks.** Start here. Every remaining gap is numbered
+**P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19 (full login) is
+optional for the demo; all other P items are still open.
+
+**P11 — alert rules/channels + product security gate: done in `gantry/alerts-ci`** (see §5/§8).
+Rules fire on run/verify failures, health-down and critical findings; in-app history and Slack
+routing are deduped per entity. A configurable gate blocks manual deploy, rollback and the
+post-PR pipeline deploy on unignored findings at/above the minimum severity. PR not opened yet.
 
 **P10 — human roles / four-eyes approvals + rollout/rollback: done** (see §5/§8). Human
 identities (`user`/`checker`/`admin`), four-eyes enforcement on plan/change approvals with
@@ -115,10 +120,10 @@ Legend: Done / Partial / Missing.
 | 4 | Auto deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8), recorded rollout + four-eyes rollback (P10); no automated rollout policy (P13) |
 | 5 | AI maker/checker | Done | Real separation |
 | 6 | Human maker/checker | Partial | Roles + four-eyes with audited override (P10), separate plan/change stamps; still auth-lite, no login (P19) |
-| 7 | Notifications | Partial | In-app SSE + Slack webhook on status changes; no rules/routing (P11) |
-| 8 | Alerts | Missing | No alert rules/channels (P11) |
-| 9 | Security | Partial | Guardrails + deterministic static scan (P7); no runtime/WAF (P12) or CI gate (P11) |
-| 10 | Health check | Partial | `/health` (infra) + per-repo URL/command checks; no scheduling (P11/P14) |
+| 7 | Notifications | Done | In-app SSE + Slack webhook on status changes and alert rules (P11) |
+| 8 | Alerts | Done (P11) | Rules, in-app inbox and deduped Slack routing for run/verify/health/critical findings |
+| 9 | Security | Partial | Guardrails + static scan (P7) + product deploy gate (P11); no runtime/WAF (P12) or Gantry CI gate (P20) |
+| 10 | Health check | Partial | `/health` (infra) + per-repo checks with down alerts (P11); no scheduling (P14) |
 
 ### Backend — systems needing update
 | # | Item | Status | Gap |
@@ -135,7 +140,7 @@ Legend: Done / Partial / Missing.
 | 10 | Deployment | Partial | Post-PR `deployCommand` + manual Deploy tab (P8), history + rollback (P10); no automated rollout policy (P13) |
 | 11 | Live | Partial | Preview environment per change run (P13 gate optional) |
 | 12 | Maker/checker | Done (AI) / Partial (human) | Human login (P19) |
-| 13 | Security | Partial | Static scan + assist implemented (P7); runtime checks still missing (P12) |
+| 13 | Security | Partial | Static scan + assist (P7) and deploy gate (P11); runtime checks still missing (P12) |
 
 ### Backend — new systems / features / projects
 | # | Item | Status |
@@ -148,7 +153,7 @@ Legend: Done / Partial / Missing.
 | 6 | Third-party API registry | Missing (endpoints not classified; P18) |
 | 7 | Detailed requirements | Missing (P16) |
 | 8–10 | Build / test / integrate | Partial (P14/P17) |
-| 11 | Preview + security checks | Partial (preview + static scan done; no scan gate in CI yet — P11) |
+| 11 | Preview + security checks | Partial (preview + static scan + product gate done; Gantry CI is P20) |
 | 12 | Deployment | Partial (post-PR + manual + rollback; no automated rollout — P13) |
 
 ### 22-row audit dashboard
@@ -162,7 +167,8 @@ module stories/criteria and test cases are editable, module/feature rebuild is o
 results and an actor/time activity log are shown, plus version counts and a version diff (P8),
 preview, export/share (P4), a security scan page with severity filters and assist (P7), a
 manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per-row assist
-(P9). Missing: runtime security checks (P12), CI gating (P11), full login (P19). Rollout/rollback
+(P9), alert rules/inbox and gate status (P11). Missing: runtime security checks (P12), Gantry CI
+gating (P20), full login (P19). Rollout/rollback
 with four-eyes is done (P10); the identity switcher in the header lets one person exercise both
 roles. Every open item is numbered P11–P20 in §9.
 
@@ -334,7 +340,7 @@ roles. Every open item is numbered P11–P20 in §9.
   Deploy recorded SHA/output, rollback by checker succeeded, self-rollback 403,
   override rollback succeeded. All synthetic repos/runs/deployments/activity removed and
   repo config restored. `bun run check` (31 tests) and Web typecheck/format clean.
-- Next: P11 — alert rules/channels and CI security gating; full login remains optional.
+- Next: P12 — runtime security checks; full login remains optional.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -401,6 +407,30 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P11 complete — alert rules/channels + product security gate)
+- Branch `gantry/alerts-ci` from `b74ea50` (`gantry/roles-rollback` + roadmap docs); PR #4 to
+  `main` is still open, so this branch should be rebased onto `main` after #4 merges to keep
+  the P11 PR limited to P11 commits. No PR opened for P11; no AI attribution in code or commits.
+- Pure policies + tests: `alerts/alert-policy.ts` (trigger/severity match, per-entity dedupe,
+  channel filtering) and `security/security-gate-policy.ts` (real scan severities
+  `info/low/medium/high/critical`, ignored findings, optional `requireScan`).
+- Migration `20261126120000_add_alerts_and_security_gate`: `alert_rules`, `alerts` and
+  `SecurityFinding.ignored`/`ignored_at`; applied to the dev DB and client regenerated.
+- API: `AlertsModule` (rule CRUD, alert history/resolve, Slack via `NotificationsService`),
+  hooks in `RunStateService` (run failed, verify failed), `ReposService.checkHealth` and
+  `SecurityService.runScan` (critical findings). Gate config `SECURITY_GATE_MIN_SEVERITY`
+  (default `critical`) and `SECURITY_GATE_REQUIRE_SCAN` (default `false`). `assertDeployAllowed`
+  blocks manual deploy, rollback and the post-PR pipeline deploy; the Security page exposes
+  `GET /repos/:repoId/security/gate` and `PATCH .../findings/:findingId/ignore`.
+- Web: new Alerts tab (rule CRUD + inbox/resolve), gate badge in repo header, gate banner on
+  Security and Deploy views, Ignore/Restore on findings, and disabled deploy/rollback buttons
+  while the gate is blocked.
+- Live smoke on :4101 with synthetic report/finding/rule: rule CRUD 201/200, gate blocked on
+  an unignored critical finding, deploy returned 403 before any shell ran, ignoring the finding
+  reopened the gate; a failing health check created an `in_app` `health_down` alert. All
+  synthetic reports/alerts/rules/activity were deleted and repo deploy/health config restored
+  (verified by GET). API `bun run check` (45 tests) and Web typecheck/format clean.
 
 ### 2026-11-26 (roadmap documented)
 - Added §9: every remaining gap from §3/§7 is now numbered P11–P20, with P11 (alert rules +
@@ -666,8 +696,8 @@ invent new P numbers — add genuinely new gaps to this table instead.
 
 | P | Item | Done when | Gap source (§3 unless noted) |
 |---|---|---|---|
-| **P11** | Alert rules + CI security gate | Alert rules with triggers (status change, failed verify, health down, critical finding), in-app/Slack routing and dedupe; a gate that blocks deploy/merge on critical findings and shows gate status in the UI. **Start here.** This is the *product* gate for scanned repos; Gantry's own CI is P20. | existing #7/#8/#9, update #13, new #11, Frontend "CI gating" |
-| **P12** | Runtime security checks | Scheduled/on-demand checks of live code and deployed environments (secret leakage, dependency CVEs, runtime/WAF-style rules), shown on the Security page with Assist reuse. | existing #9, update #13, Frontend "runtime security checks" |
+| **P11 (done)** | Alert rules + CI security gate | Delivered in `gantry/alerts-ci`: rule CRUD, in-app alert history, Slack routing and per-entity dedupe for run/verify failures, health-down and critical findings; dismissal of false positives; a configurable gate blocking manual deploy, rollback and post-PR pipeline deploy with gate status in the repo header, Security page and Deploy panel. This is the *product* gate for scanned repos; Gantry's own CI is P20. | existing #7/#8/#9, update #13, new #11, Frontend "CI gating" |
+| **P12 (start here)** | Runtime security checks | Scheduled/on-demand checks of live code and deployed environments (secret leakage, dependency CVEs, runtime/WAF-style rules), shown on the Security page with Assist reuse. | existing #9, update #13, Frontend "runtime security checks" |
 | **P13** | Automated rollout policy | Configurable auto-deploy after a green PR/merge (environment, health gate, recorded approval) plus automatic rollback on failed health check, built on the P10 `Deployment` history and four-eyes rules. | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
 | **P14** | Scheduled tests + regression baseline | Periodic full-suite runs per repo, a stored coverage/regression baseline with a per-run diff, and scheduled re-sync of the connected repo list. | existing #1/#2, update #4, new #8–10 |
 | **P15** | Autonomous resolution | A bounded auto-fix loop beyond the current 3 maker retries, with cost/turn caps and human approval before PR; also a recommendations engine that proposes fixes from health/test signals. Never writes to the default branch. | existing #3, update #2 |
@@ -677,8 +707,8 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P19** | Full login / server-side auth | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo. | update #6/#12, Frontend "full login", §4.3 |
 | **P20** | Gantry CI + integration tests | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch. | §2 "no CI", §7 |
 
-**Rough priority:** P11 → P12 → P13 → P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last,
-optional for the demo). If the demo is imminent, ship P11's alert rules first and stop.
+**Rough priority:** P12 → P13 → P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last,
+optional for the demo). If the demo is imminent, ship P12's runtime checks first and stop.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and
