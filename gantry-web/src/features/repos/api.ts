@@ -88,6 +88,8 @@ export type RunConfig = Pick<
   | "rollbackCommand"
   | "previewCommand"
   | "previewPort"
+  | "runtimeCheckUrl"
+  | "runtimeCheckEnabled"
 >;
 
 export function useUpdateRunConfig(id: string) {

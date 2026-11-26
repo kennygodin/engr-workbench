@@ -111,6 +111,9 @@ model Repo {
   lastHealthAt       DateTime? @map("last_health_at") @db.Timestamptz(3)
   lastHealthStatus   String?   @map("last_health_status")
   lastHealthOutput   String?   @map("last_health_output")
+  /// Runtime security target and schedule toggle (P12). Defaults to healthCheckUrl when blank.
+  runtimeCheckUrl     String?  @map("runtime_check_url")
+  runtimeCheckEnabled Boolean  @default(false) @map("runtime_check_enabled")
   /// Preview environment: run this command in a change worktree with $PORT set.
   previewCommand String? @map("preview_command")
   previewPort    Int?    @map("preview_port")
@@ -456,13 +459,17 @@ model AuditItem {
   @@map("audit_items")
 }
 
-/// One static security scan for a repo (P7). status: pending|scanning|completed|failed.
+/// One security scan for a repo. kind: static (P7) or runtime (P12).
+/// status: pending|scanning|completed|failed.
 model SecurityReport {
   id          String            @id @default(uuid()) @db.Uuid
   repoId      String            @map("repo_id") @db.Uuid
+  kind        String            @default("static")
   status      String            @default("pending")
   summary     String?
   scannedSha  String?           @map("scanned_sha")
+  /// Live URL checked by a runtime scan (P12).
+  targetUrl   String?           @map("target_url")
   error       String?
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   findings    SecurityFinding[]
@@ -470,6 +477,7 @@ model SecurityReport {
   repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
 
   @@index([repoId, createdAt])
+  @@index([repoId, kind, createdAt])
   @@map("security_reports")
 }
 

@@ -3,6 +3,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   Max,
   MaxLength,
@@ -83,6 +84,17 @@ export class UpdateRepoDto {
   @IsString()
   @MaxLength(500)
   healthCheckCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @IsUrl({ require_tld: false, require_protocol: true })
+  @MaxLength(2048)
+  runtimeCheckUrl?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  runtimeCheckEnabled?: boolean;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== null)

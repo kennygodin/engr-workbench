@@ -10,6 +10,7 @@ import type {
 export const securityKeys = {
   all: (repoId: string) => ["security", repoId] as const,
   gate: (repoId: string) => ["security", repoId, "gate"] as const,
+  runtime: (repoId: string) => ["security", repoId, "runtime"] as const,
 };
 
 /** Latest static security scan for a repo, or null when none has run yet. */
@@ -17,6 +18,16 @@ export function useSecurity(repoId: string) {
   return useQuery({
     queryKey: securityKeys.all(repoId),
     queryFn: () => api.get<SecurityReport | null>(`/repos/${repoId}/security`),
+    refetchInterval: () => 5000,
+  });
+}
+
+/** Latest runtime check for a repo, or null when none has run yet (P12). */
+export function useRuntimeSecurity(repoId: string) {
+  return useQuery({
+    queryKey: securityKeys.runtime(repoId),
+    queryFn: () =>
+      api.get<SecurityReport | null>(`/repos/${repoId}/security/runtime`),
     refetchInterval: () => 5000,
   });
 }
@@ -39,6 +50,25 @@ export function useStartSecurityScan(repoId: string) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: securityKeys.all(repoId) });
       void client.invalidateQueries({ queryKey: securityKeys.gate(repoId) });
+    },
+  });
+}
+
+/** Starts an on-demand live check; the report fills in when the worker finishes. */
+export function useStartRuntimeCheck(repoId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (targetUrl?: string) =>
+      api.post<SecurityReport>(`/repos/${repoId}/security/runtime`, {
+        targetUrl,
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({
+        queryKey: securityKeys.runtime(repoId),
+      });
+      void client.invalidateQueries({
+        queryKey: ["repos", repoId, "activity"],
+      });
     },
   });
 }
@@ -71,6 +101,7 @@ export function useIgnoreSecurityFinding(repoId: string) {
       ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: securityKeys.all(repoId) });
+      void client.invalidateQueries({ queryKey: securityKeys.runtime(repoId) });
       void client.invalidateQueries({ queryKey: securityKeys.gate(repoId) });
       void client.invalidateQueries({
         queryKey: ["repos", repoId, "activity"],

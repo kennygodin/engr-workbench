@@ -30,6 +30,11 @@ const envSchema = Joi.object({
     .valid('info', 'low', 'medium', 'high', 'critical')
     .default('critical'),
   SECURITY_GATE_REQUIRE_SCAN: Joi.boolean().default(false),
+  RUNTIME_SECURITY_INTERVAL_MINUTES: Joi.number()
+    .integer()
+    .min(0)
+    .max(1440)
+    .default(0),
   AGENT_MAX_TURNS: Joi.number().integer().min(5).max(500).default(80),
   AGENT_MAX_BUDGET_USD: Joi.number().min(0.1).max(100).default(5),
   AGENT_TIMEOUT_MS: Joi.number().integer().min(60000).default(1200000),

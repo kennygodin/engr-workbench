@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { SecurityService } from './security.service';
 import { AssistSecurityDto, IgnoreSecurityFindingDto } from './security.dto';
+import { StartRuntimeCheckDto } from './runtime-security.dto';
 
 @Controller('repos/:repoId/security')
 export class SecurityController {
@@ -10,6 +11,12 @@ export class SecurityController {
   @Get()
   async latest(@Param('repoId') repoId: string) {
     return this.security.latest(repoId);
+  }
+
+  /** Latest live runtime check with its findings, or null (P12). */
+  @Get('runtime')
+  async latestRuntime(@Param('repoId') repoId: string) {
+    return this.security.latestRuntime(repoId);
   }
 
   /** Live deployment gate state, including the reason a deploy would be blocked. */
@@ -22,6 +29,15 @@ export class SecurityController {
   @Post()
   async start(@Param('repoId') repoId: string) {
     return this.security.start(repoId);
+  }
+
+  /** Starts an on-demand check of a deployed URL; runtime findings do not gate deploys. */
+  @Post('runtime')
+  async startRuntime(
+    @Param('repoId') repoId: string,
+    @Body() dto: StartRuntimeCheckDto,
+  ) {
+    return this.security.startRuntime(repoId, dto);
   }
 
   /** Creates a change run for one finding; the pipeline does the rest. */

@@ -543,8 +543,14 @@ function RunConfigForm({ repo }: { repo: Repo }) {
     rollbackCommand: repo.rollbackCommand,
     previewCommand: repo.previewCommand,
     previewPort: repo.previewPort,
+    runtimeCheckUrl: repo.runtimeCheckUrl,
+    runtimeCheckEnabled: repo.runtimeCheckEnabled,
   });
-  const field = (key: keyof RunConfig, label: string, hint: string) => (
+  const field = (
+    key: Exclude<keyof RunConfig, "previewPort" | "runtimeCheckEnabled">,
+    label: string,
+    hint: string,
+  ) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={key}>{label}</Label>
       <Input
@@ -621,6 +627,24 @@ function RunConfigForm({ repo }: { repo: Repo }) {
         <span className="text-muted-foreground text-[11px]">
           Optional fixed port; leave blank to pick a free one
         </span>
+      </div>
+      {field(
+        "runtimeCheckUrl",
+        "Runtime check URL",
+        "Checked live; defaults to healthCheckUrl when blank",
+      )}
+      <div className="flex items-center gap-2">
+        <input
+          id="runtimeCheckEnabled"
+          type="checkbox"
+          checked={config.runtimeCheckEnabled}
+          onChange={(event) =>
+            setConfig({ ...config, runtimeCheckEnabled: event.target.checked })
+          }
+        />
+        <Label htmlFor="runtimeCheckEnabled">
+          Enable scheduled runtime checks
+        </Label>
       </div>
       <div>
         <Button type="submit" disabled={update.isPending}>

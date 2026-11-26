@@ -60,4 +60,19 @@ describe('security gate policy', () => {
       evaluateSecurityGate({ status: 'failed', findings: [] }).allowed,
     ).toBe(true);
   });
+
+  it('ignores runtime reports even with critical findings', () => {
+    expect(
+      evaluateSecurityGate({
+        kind: 'runtime',
+        status: 'completed',
+        findings: [{ severity: 'critical' }],
+      }),
+    ).toEqual({
+      allowed: true,
+      code: 'allowed',
+      reason: 'Runtime checks are informational and do not block deployments.',
+      blockingCount: 0,
+    });
+  });
 });
