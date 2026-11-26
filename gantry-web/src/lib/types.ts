@@ -50,6 +50,10 @@ export type Repo = {
   lastHealthOutput: string | null;
   runtimeCheckUrl: string | null;
   runtimeCheckEnabled: boolean;
+  testScheduleEnabled: boolean;
+  testScheduleIntervalMinutes: number;
+  lastTestAt: string | null;
+  lastTestStatus: string | null;
   lastDeployAt: string | null;
   lastDeployStatus: string | null;
   lastDeployOutput: string | null;
@@ -97,6 +101,73 @@ export type Deployment = {
   createdAt: string;
   finishedAt: string | null;
   rolledBackAt: string | null;
+};
+
+/** Scheduled full-suite runs and the accepted regression baseline (P14). */
+export type TestRunStatus =
+  "pending" | "running" | "passed" | "failed" | "error" | string;
+export type TestRunTrigger = "manual" | "scheduled" | string;
+export type RegressionVerdict = "improved" | "regressed" | "unchanged";
+
+export type RegressionDiff = {
+  coverageDelta: number | null;
+  passedDelta: number;
+  failedDelta: number;
+  totalDelta: number;
+  addedFailures: string[];
+  resolvedFailures: string[];
+  verdict: RegressionVerdict;
+  summary: string;
+};
+
+export type TestMetrics = {
+  coveragePercent: number | null;
+  testsTotal: number | null;
+  testsPassed: number | null;
+  testsFailed: number | null;
+  failingTests: string[];
+};
+
+export type TestSuiteRun = TestMetrics & {
+  id: string;
+  repoId: string;
+  status: TestRunStatus;
+  trigger: TestRunTrigger;
+  command: string;
+  actor: string;
+  output: string | null;
+  error: string | null;
+  sha: string | null;
+  durationMs: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+};
+
+export type TestBaseline = TestMetrics & {
+  id: string;
+  runId: string;
+  sha: string | null;
+  actor: string;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TestSchedule = {
+  enabled: boolean;
+  intervalMinutes: number;
+  command: string | null;
+  lastTestAt: string | null;
+  lastTestStatus: string | null;
+};
+
+export type TestSuiteOverview = {
+  repoId: string;
+  schedule: TestSchedule;
+  runs: TestSuiteRun[];
+  baseline: TestBaseline | null;
+  latestDiff: RegressionDiff;
 };
 
 export type Feature = {
@@ -366,6 +437,8 @@ export type AlertTrigger =
   | "verify_failed"
   | "health_down"
   | "critical_finding"
+  | "test_failed"
+  | "test_regression"
   | "any"
   | string;
 

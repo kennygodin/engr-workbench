@@ -9,6 +9,7 @@ import { IndexingWorkerModule } from './modules/indexing';
 import { PipelineWorkerModule } from './modules/pipeline';
 import { AuditWorkerModule } from './modules/audit';
 import { SecurityWorkerModule } from './modules/security';
+import { TestsWorkerModule } from './modules/tests';
 
 /** Worker process (no HTTP): indexing, the change pipeline, audits and security scans. */
 @Module({
@@ -23,6 +24,7 @@ import { SecurityWorkerModule } from './modules/security';
     PipelineWorkerModule,
     AuditWorkerModule,
     SecurityWorkerModule,
+    TestsWorkerModule,
   ],
 })
 export class WorkerModule {}

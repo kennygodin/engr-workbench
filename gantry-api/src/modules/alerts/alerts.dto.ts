@@ -15,6 +15,8 @@ export const ALERT_TRIGGER_VALUES = [
   'verify_failed',
   'health_down',
   'critical_finding',
+  'test_failed',
+  'test_regression',
   'any',
 ] as const;
 export const ALERT_SEVERITY_VALUES = [

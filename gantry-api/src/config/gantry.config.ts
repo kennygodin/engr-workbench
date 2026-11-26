@@ -35,6 +35,14 @@ export const gantryConfig = registerAs('gantry', () => {
     runtimeCheckIntervalMinutes: Number(
       process.env.RUNTIME_SECURITY_INTERVAL_MINUTES ?? 0,
     ),
+    /** P14: tick cadence for per-repo test schedules; 0 keeps runs on demand. */
+    testSchedulerTickMinutes: Number(
+      process.env.TEST_SCHEDULER_TICK_MINUTES ?? 5,
+    ),
+    /** P14: 0 disables scheduled re-sync of the connected repo list. */
+    repoSyncIntervalMinutes: Number(
+      process.env.REPO_SYNC_INTERVAL_MINUTES ?? 0,
+    ),
     agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
     agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
     agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),

@@ -17,6 +17,24 @@ enum ModuleHealth {
   @@map("module_health")
 }
 
+/// Outcome of a scheduled or on-demand full-suite run (P14).
+enum TestRunStatus {
+  pending
+  running
+  passed
+  failed
+  error
+
+  @@map("test_run_status")
+}
+
+enum TestRunTrigger {
+  manual
+  scheduled
+
+  @@map("test_run_trigger")
+}
+
 enum RunKind {
   index
   change
@@ -121,6 +139,11 @@ model Repo {
   /// Runtime security target and schedule toggle (P12). Defaults to healthCheckUrl when blank.
   runtimeCheckUrl     String?  @map("runtime_check_url")
   runtimeCheckEnabled Boolean  @default(false) @map("runtime_check_enabled")
+  /// Scheduled full-suite runs and regression baseline (P14).
+  testScheduleEnabled        Boolean   @default(false) @map("test_schedule_enabled")
+  testScheduleIntervalMinutes Int      @default(1440) @map("test_schedule_interval_minutes")
+  lastTestAt                 DateTime? @map("last_test_at") @db.Timestamptz(3)
+  lastTestStatus             String?   @map("last_test_status")
   /// Preview environment: run this command in a change worktree with $PORT set.
   previewCommand String? @map("preview_command")
   previewPort    Int?    @map("preview_port")
@@ -138,6 +161,8 @@ model Repo {
   deployments  Deployment[]
   alertRules   AlertRule[]
   alerts       Alert[]
+  testSuiteRuns TestSuiteRun[]
+  testBaseline TestBaseline?
 
   @@map("repos")
 }
@@ -285,6 +310,58 @@ model TestResult {
 
   @@index([testCaseId, createdAt])
   @@map("test_results")
+}
+
+/// One full test-suite run, scheduled or on demand (P14). Metrics are parsed
+/// deterministically from the command output, never by a model.
+model TestSuiteRun {
+  id          String         @id @default(uuid()) @db.Uuid
+  repoId      String         @map("repo_id") @db.Uuid
+  status      TestRunStatus  @default(pending)
+  trigger     TestRunTrigger @default(manual)
+  command     String
+  actor       String         @default("user")
+  output      String?
+  error       String?
+  coveragePercent Float?     @map("coverage_percent")
+  testsTotal  Int?           @map("tests_total")
+  testsPassed Int?           @map("tests_passed")
+  testsFailed Int?           @map("tests_failed")
+  failingTests String[]      @default([]) @map("failing_tests")
+  sha         String?
+  durationMs  Int?           @map("duration_ms")
+  startedAt   DateTime?      @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime?      @map("finished_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  repo     Repo          @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  baseline TestBaseline?
+
+  @@index([repoId, createdAt])
+  @@map("test_suite_runs")
+}
+
+/// The accepted comparison point for a repo. One per repo; replacing it writes
+/// the old and new snapshots to the activity log.
+model TestBaseline {
+  id          String    @id @default(uuid()) @db.Uuid
+  repoId      String    @unique @map("repo_id") @db.Uuid
+  runId       String    @unique @map("run_id") @db.Uuid
+  coveragePercent Float? @map("coverage_percent")
+  testsTotal  Int?      @map("tests_total")
+  testsPassed Int?      @map("tests_passed")
+  testsFailed Int?      @map("tests_failed")
+  failingTests String[] @default([]) @map("failing_tests")
+  sha         String?
+  actor       String
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo Repo         @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  run  TestSuiteRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("test_baselines")
 }
 
 /// Who changed what, when — the catalog activity log (P5).
