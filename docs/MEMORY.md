@@ -16,7 +16,7 @@ optional for the demo; all other P items are still open.
 **P12 — runtime security checks: done in `gantry/runtime-security`** (see §8). On-demand and
 opt-in scheduled checks of a live URL produce `kind: 'runtime'` reports with deterministic
 header/secret/debug/dependency findings. The Security page shows them with Assist reuse; the
-P11 deploy gate remains static-only. PR pending; no default-branch writes.
+P11 deploy gate remains static-only. Opened as PR #6; no default-branch writes.
 
 **P11 — alert rules/channels + product security gate: done in `gantry/alerts-ci`** (see §5/§8).
 Rules fire on run/verify failures, health-down and critical findings; in-app history and Slack
@@ -433,7 +433,7 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ### 2026-11-26 (P12 complete — runtime security checks)
 
 - Branch `gantry/runtime-security` from `origin/main` at `4b1b949` (merged P11). No default-branch
-  writes, no AI attribution in code or commits; PR pending after the commit.
+  writes, no AI attribution in code or commits; PR #6 opened after the commit.
 - Pure rules + tests: `security/runtime-security.rules.ts` checks response headers, directory
   listings, stack traces, debug config and redacted secrets; an offline CVE catalog checks an
   exposed `/package.json`. 7 new rule tests plus a gate-policy test proving runtime reports
