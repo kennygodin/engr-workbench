@@ -2,7 +2,13 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
 import { exec, tail } from '../../common/utils/exec';
-import type { Module, Prisma, Repo, Run } from '../../generated/prisma/client';
+import type {
+  AutoFixRun,
+  Module,
+  Prisma,
+  Repo,
+  Run,
+} from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import {
   AGENT_ADAPTER,
@@ -13,6 +19,7 @@ import {
   type CheckerOutput,
   type PlanOutput,
 } from '../agents';
+import { evaluateAutoFixBudget } from '../autonomy/autonomy-policy';
 import { RunEventsService, RunStateService } from '../events';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
@@ -28,7 +35,11 @@ import {
   type ModuleContext,
 } from './prompts';
 
-type RunWithContext = Run & { repo: Repo; module: Module | null };
+type RunWithContext = Run & {
+  repo: Repo;
+  module: Module | null;
+  autoFixRuns: AutoFixRun[];
+};
 
 const MAX_DIFF_FOR_REVIEW = 60_000;
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
@@ -106,94 +117,185 @@ export class PipelineService {
       const worktree = await this.ensureWorktree(run);
       const baseSha = run.baseSha ?? '';
       const module = moduleContext(run.module);
+      const autoFix = run.autoFixRuns[0] ?? null;
+      const baseMax = Math.max(1, this.config.pipelineMaxAttempts);
+      const extra = autoFix ? Math.max(0, autoFix.maxAttempts) : 0;
+      const maxAttempts = baseMax + extra;
+      const budget = autoFix
+        ? {
+            id: autoFix.id,
+            turns: autoFix.turns,
+            costUsd: Number(autoFix.costUsd),
+            extraAttempt: 0,
+            startedAt: Date.now(),
+          }
+        : null;
       let feedback: string | null = null;
+      let budgetReason: string | null = null;
+      let checkerApproved = false;
+      let verifyPassed: boolean | null = null;
 
-      for (
-        let attempt = run.attempt + 1;
-        attempt <= this.config.pipelineMaxAttempts;
-        attempt++
-      ) {
-        await this.state.setStatus(runId, 'making', { attempt });
-
-        // Maker
-        const makerStep = await this.state.startStep(runId, 'maker', attempt);
-        const made = await this.agent.run({
-          role: 'maker',
-          cwd: worktree,
-          prompt: makerPrompt({
-            request: run.prompt ?? '',
-            plan,
-            repo: run.repo,
-            module,
-            attempt,
-            feedback,
-          }),
-          instructions: MAKER_INSTRUCTIONS,
-          effort: 'high',
-          onEvent: (event) =>
-            void this.events.emit(runId, { ...event, stepId: makerStep.id }),
+      if (budget) {
+        await this.saveAutoFix(budget.id, {
+          status: 'running',
+          branch: run.branch,
+          baseSha: run.baseSha,
+          error: null,
         });
-        await this.throwIfCancelled(runId);
-        const committed = made.ok
-          ? await this.workspaces.commitAll(
-              worktree,
-              `gantry: ${shortTitle(run.prompt)} (attempt ${attempt})`,
-            )
-          : false;
-        const { stat, patch } = await this.workspaces.diff(worktree, baseSha);
-        await this.state.finishStep(runId, makerStep.id, {
-          ok: made.ok && Boolean(patch),
-          summary: made.ok
-            ? committed
-              ? made.summary
-              : `No new changes. ${made.summary}`
-            : made.summary,
-          output: { diffStat: stat },
-          costUsd: made.costUsd,
-        });
-        if (!made.ok) throw new Error(`Maker failed: ${made.summary}`);
-        if (!patch) {
-          feedback = 'You did not change any files. Implement the plan.';
-          continue;
-        }
-        await this.prisma.run.update({
-          where: { id: runId },
-          data: { diff: patch },
-        });
-
-        // Checker
-        await this.state.setStatus(runId, 'checking');
-        const verdict = await this.check(
-          run,
-          plan,
-          module,
-          worktree,
-          stat,
-          patch,
-          attempt,
-        );
-        await this.throwIfCancelled(runId);
-        if (verdict.verdict === 'reject') {
-          feedback = checkerFeedback(verdict);
-          continue;
-        }
-
-        // Verify
-        await this.state.setStatus(runId, 'verifying');
-        const verify = await this.verify(run, worktree, attempt);
-        await this.throwIfCancelled(runId);
-        if (verify.passed === false) {
-          feedback = `The tests failed (\`${verify.command}\`). Output:\n${tail(verify.output, 6000)}`;
-          continue;
-        }
-
-        await this.state.setStatus(runId, 'awaiting_change_approval');
-        return;
       }
 
-      throw new Error(
-        `Stopped after ${this.config.pipelineMaxAttempts} attempts. Last problem:\n${feedback ?? 'unknown'}`,
-      );
+      try {
+        for (let attempt = run.attempt + 1; attempt <= maxAttempts; attempt++) {
+          // P15: extra attempts only run for an auto-fix run and are capped.
+          if (budget && attempt > baseMax) {
+            const decision = evaluateAutoFixBudget({
+              enabled: this.config.autoFixEnabled && run.repo.autoFixEnabled,
+              attempt: budget.extraAttempt,
+              maxAttempts: extra,
+              turns: budget.turns,
+              maxTurns: autoFix?.maxTurns ?? 0,
+              costUsd: budget.costUsd,
+              maxCostUsd: Number(autoFix?.maxCostUsd ?? 0),
+              elapsedMs: Date.now() - budget.startedAt,
+              maxDurationMs: autoFix?.maxDurationMs ?? 0,
+              branch: run.branch ?? '',
+              defaultBranch: run.repo.defaultBranch,
+            });
+            if (!decision.allowed) {
+              budgetReason = decision.reason;
+              break;
+            }
+          }
+
+          await this.state.setStatus(runId, 'making', { attempt });
+
+          // Maker
+          const makerStep = await this.state.startStep(runId, 'maker', attempt);
+          const made = await this.agent.run({
+            role: 'maker',
+            cwd: worktree,
+            prompt: makerPrompt({
+              request: run.prompt ?? '',
+              plan,
+              repo: run.repo,
+              module,
+              attempt,
+              feedback,
+            }),
+            instructions: MAKER_INSTRUCTIONS,
+            effort: 'high',
+            onEvent: (event) =>
+              void this.events.emit(runId, { ...event, stepId: makerStep.id }),
+          });
+          await this.throwIfCancelled(runId);
+          const committed = made.ok
+            ? await this.workspaces.commitAll(
+                worktree,
+                `gantry: ${shortTitle(run.prompt)} (attempt ${attempt})`,
+              )
+            : false;
+          const { stat, patch } = await this.workspaces.diff(worktree, baseSha);
+          await this.state.finishStep(runId, makerStep.id, {
+            ok: made.ok && Boolean(patch),
+            summary: made.ok
+              ? committed
+                ? made.summary
+                : `No new changes. ${made.summary}`
+              : made.summary,
+            output: { diffStat: stat },
+            costUsd: made.costUsd,
+          });
+          if (budget) {
+            budget.turns += made.numTurns;
+            budget.costUsd += made.costUsd;
+            budget.extraAttempt = Math.max(0, attempt - baseMax);
+            await this.saveAutoFix(budget.id, {
+              attempt: budget.extraAttempt,
+              turns: budget.turns,
+              costUsd: budget.costUsd,
+              elapsedMs: Date.now() - budget.startedAt,
+            });
+          }
+          if (!made.ok) throw new Error(`Maker failed: ${made.summary}`);
+          if (!patch) {
+            feedback = 'You did not change any files. Implement the plan.';
+            continue;
+          }
+          await this.prisma.run.update({
+            where: { id: runId },
+            data: { diff: patch },
+          });
+
+          // Checker
+          await this.state.setStatus(runId, 'checking');
+          const verdict = await this.check(
+            run,
+            plan,
+            module,
+            worktree,
+            stat,
+            patch,
+            attempt,
+          );
+          checkerApproved = verdict.verdict === 'approve';
+          if (budget) {
+            budget.turns += verdict.numTurns;
+            budget.costUsd += verdict.costUsd;
+            await this.saveAutoFix(budget.id, {
+              turns: budget.turns,
+              costUsd: budget.costUsd,
+            });
+          }
+          await this.throwIfCancelled(runId);
+          if (verdict.verdict === 'reject') {
+            feedback = checkerFeedback(verdict);
+            continue;
+          }
+
+          // Verify
+          await this.state.setStatus(runId, 'verifying');
+          const verify = await this.verify(run, worktree, attempt);
+          verifyPassed = verify.passed;
+          await this.throwIfCancelled(runId);
+          if (verify.passed === false) {
+            feedback = `The tests failed (\`${verify.command}\`). Output:\n${tail(verify.output, 6000)}`;
+            continue;
+          }
+
+          if (budget) {
+            await this.saveAutoFix(budget.id, {
+              status: 'awaiting_approval',
+              checkerApproved,
+              verifyPassed,
+              attempt: budget.extraAttempt,
+              turns: budget.turns,
+              costUsd: budget.costUsd,
+              elapsedMs: Date.now() - budget.startedAt,
+            });
+          }
+          await this.state.setStatus(runId, 'awaiting_change_approval');
+          return;
+        }
+
+        throw new Error(
+          budgetReason
+            ? `Autonomous resolution stopped: ${budgetReason}. Last problem:\n${feedback ?? 'unknown'}`
+            : `Stopped after ${maxAttempts} attempts. Last problem:\n${feedback ?? 'unknown'}`,
+        );
+      } catch (error) {
+        if (budget && !(error instanceof Cancelled)) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          await this.saveAutoFix(budget.id, {
+            status: 'failed',
+            error: message,
+            turns: budget.turns,
+            costUsd: budget.costUsd,
+            elapsedMs: Date.now() - budget.startedAt,
+          });
+        }
+        throw error;
+      }
     });
   }
 
@@ -220,6 +322,13 @@ export class PipelineService {
       );
       await this.state.finishStep(runId, step.id, { ok: true, summary: url });
       await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
+      const autoFix = run.autoFixRuns[0];
+      if (autoFix) {
+        await this.saveAutoFix(autoFix.id, {
+          status: 'completed',
+          error: null,
+        });
+      }
       await this.deploy(run, run.worktreePath ?? '');
     });
   }
@@ -289,7 +398,7 @@ export class PipelineService {
     stat: string,
     patch: string,
     attempt: number,
-  ): Promise<CheckerOutput> {
+  ): Promise<CheckerOutput & { costUsd: number; numTurns: number }> {
     const step = await this.state.startStep(run.id, 'checker', attempt);
     const result = await this.agent.run({
       role: 'checker',
@@ -332,7 +441,11 @@ export class PipelineService {
       output: parsed.data,
       costUsd: result.costUsd,
     });
-    return parsed.data;
+    return {
+      ...parsed.data,
+      costUsd: result.costUsd,
+      numTurns: result.numTurns,
+    };
   }
 
   /** Install, then test (or build when there are no tests). passed is null when nothing is configured. */
@@ -441,7 +554,11 @@ export class PipelineService {
   ) {
     const run = await this.prisma.run.findUnique({
       where: { id: runId },
-      include: { repo: true, module: true },
+      include: {
+        repo: true,
+        module: true,
+        autoFixRuns: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
     });
     if (!run || run.status === 'cancelled') return;
     try {
@@ -463,6 +580,10 @@ export class PipelineService {
 
   private async throwIfCancelled(runId: string) {
     if (await this.state.isCancelled(runId)) throw new Cancelled();
+  }
+
+  private saveAutoFix(id: string, data: Prisma.AutoFixRunUpdateInput) {
+    return this.prisma.autoFixRun.update({ where: { id }, data });
   }
 }
 

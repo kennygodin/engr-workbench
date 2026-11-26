@@ -14,6 +14,7 @@ import {
   type RunJob,
 } from '../../infrastructure/queue/queue.constants';
 import { ActivityService } from '../activity';
+import { evaluateAutoFixPrGate } from '../autonomy/autonomy-policy';
 import { RunStateService } from '../events';
 import { evaluateApproval } from '../identity';
 import { IdentityService } from '../identity';
@@ -58,6 +59,7 @@ export class RunsService {
         repo: true,
         module: true,
         steps: { orderBy: { startedAt: 'asc' } },
+        autoFixRuns: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
     if (!run) throw new NotFoundException('Run not found');
@@ -115,7 +117,28 @@ export class RunsService {
 
   async approveChange(id: string, dto: ApproveDto) {
     const run = await this.expectStatus(id, 'awaiting_change_approval');
+    const autoFix = run.autoFixRuns[0] ?? null;
+    if (autoFix && dto.override) {
+      throw new ForbiddenException(
+        'An autonomous fix cannot use an approval override',
+      );
+    }
     const approver = await this.authorize(id, run.repoId, run.requestedBy, dto);
+    if (autoFix) {
+      // No override path: a distinct checker/admin must approve the prepared fix.
+      const decision = evaluateAutoFixPrGate({
+        requester: run.requestedBy,
+        approver: approver.name,
+        approverRole: approver.role,
+        planApprovedAt: run.planApprovedAt,
+        changeApprovedAt: new Date(),
+        checkerApproved: autoFix.checkerApproved,
+        verifyPassed: run.verifyPassed,
+        branch: run.branch ?? '',
+        defaultBranch: run.repo.defaultBranch,
+      });
+      if (!decision.allowed) throw new ForbiddenException(decision.reason);
+    }
     await this.activity.log({
       repoId: run.repoId,
       actor: approver.name,
@@ -130,6 +153,12 @@ export class RunsService {
       approvedAt: new Date(),
       changeApprovedAt: new Date(),
     });
+    if (autoFix) {
+      await this.prisma.autoFixRun.update({
+        where: { id: autoFix.id },
+        data: { approvedBy: approver.name, approvedAt: new Date() },
+      });
+    }
     await this.enqueue(id, PIPELINE_JOBS.OPEN_PR);
     return this.get(id);
   }

@@ -49,6 +49,16 @@ const envSchema = Joi.object({
   AGENT_MAX_BUDGET_USD: Joi.number().min(0.1).max(100).default(5),
   AGENT_TIMEOUT_MS: Joi.number().integer().min(60000).default(1200000),
   PIPELINE_MAX_ATTEMPTS: Joi.number().integer().min(1).max(5).default(3),
+  AUTO_FIX_ENABLED: Joi.boolean().default(true),
+  AUTO_FIX_MAX_ATTEMPTS: Joi.number().integer().min(1).max(5).default(2),
+  AUTO_FIX_MAX_TURNS: Joi.number().integer().min(1).max(100).default(12),
+  AUTO_FIX_MAX_COST_USD: Joi.number().min(0).max(100).default(2),
+  AUTO_FIX_TIMEOUT_MS: Joi.number().integer().min(60000).default(1200000),
+  RECOMMENDATION_REFRESH_MINUTES: Joi.number()
+    .integer()
+    .min(0)
+    .max(1440)
+    .default(0),
 });
 
 export function validateEnv(env: Record<string, unknown>) {

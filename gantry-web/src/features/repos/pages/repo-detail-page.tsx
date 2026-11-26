@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
+import { AutonomyPanel } from "@/features/autonomy/components/autonomy-panel";
 import { AlertsPanel } from "@/features/alerts/components/alerts-panel";
 import { ACTORS, useActor } from "@/features/identity/actor";
 import { useModules } from "@/features/modules/api";
@@ -193,6 +194,7 @@ export function RepoDetailPage() {
             </TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="tests">Tests</TabsTrigger>
+            <TabsTrigger value="autonomy">Recommendations</TabsTrigger>
             <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="security">Security</TabsTrigger>
             <TabsTrigger value="alerts">Alerts</TabsTrigger>
@@ -295,6 +297,10 @@ export function RepoDetailPage() {
 
           <TabsContent value="tests" className="pt-4">
             <TestsPanel repo={data} />
+          </TabsContent>
+
+          <TabsContent value="autonomy" className="pt-4">
+            <AutonomyPanel repo={data} />
           </TabsContent>
 
           <TabsContent value="audit" className="pt-4">
