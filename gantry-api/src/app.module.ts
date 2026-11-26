@@ -18,6 +18,7 @@ import { ActivityModule } from './modules/activity';
 import { ReposModule } from './modules/repos';
 import { RunsModule } from './modules/runs';
 import { RolloutModule } from './modules/rollout';
+import { TestsModule } from './modules/tests';
 
 /** API process: accepts requests and streams run events. Slow work goes to the worker through BullMQ. */
 @Module({
@@ -42,6 +43,7 @@ import { RolloutModule } from './modules/rollout';
     ActivityModule,
     RunsModule,
     RolloutModule,
+    TestsModule,
   ],
   providers: [
     {

@@ -54,6 +54,7 @@ import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
 import { RolloutPanel } from "@/features/rollout/components/rollout-panel";
+import { TestsPanel } from "@/features/tests/components/tests-panel";
 import { shortSha, timeAgo } from "@/lib/format";
 import type { Deployment, ModuleHealth, Repo } from "@/lib/types";
 import {
@@ -191,6 +192,7 @@ export function RepoDetailPage() {
               Modules {modules.data ? `(${modules.data.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
+            <TabsTrigger value="tests">Tests</TabsTrigger>
             <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="security">Security</TabsTrigger>
             <TabsTrigger value="alerts">Alerts</TabsTrigger>
@@ -289,6 +291,10 @@ export function RepoDetailPage() {
             ) : (
               <EmptyState icon={<RiRefreshLine />} title="No runs yet" />
             )}
+          </TabsContent>
+
+          <TabsContent value="tests" className="pt-4">
+            <TestsPanel repo={data} />
           </TabsContent>
 
           <TabsContent value="audit" className="pt-4">

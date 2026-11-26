@@ -11,6 +11,8 @@ const queues = BullModule.registerQueue(
   { name: QUEUES.AUDIT },
   { name: QUEUES.SECURITY },
   { name: QUEUES.RUNTIME_SECURITY },
+  { name: QUEUES.TESTS },
+  { name: QUEUES.REPO_SYNC },
 );
 
 @Global()

@@ -25,5 +25,6 @@ import { ReposService } from './repos.service';
   ],
   controllers: [ReposController],
   providers: [ReposService],
+  exports: [ReposService],
 })
 export class ReposModule {}

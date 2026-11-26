@@ -8,6 +8,8 @@ export const ALERT_TRIGGERS = [
   'verify_failed',
   'health_down',
   'critical_finding',
+  'test_failed',
+  'test_regression',
 ] as const;
 export type AlertTrigger = (typeof ALERT_TRIGGERS)[number];
 

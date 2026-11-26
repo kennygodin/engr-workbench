@@ -9,9 +9,16 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P14 — scheduled tests + regression baseline.** Start here. Every remaining gap is
+**Next task: P15 — autonomous resolution.** Start here. Every remaining gap is
 numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19 (full
 login) is optional for the demo; all other P items are still open.
+
+**P14 — scheduled tests + regression baseline: done in `gantry/scheduled-tests`** (see §8).
+Per-repo opt-in full-suite runs on a worker tick; deterministic parsing of test counts,
+coverage and failing names; an accepted baseline with a per-run diff; and worker-only
+scheduled re-sync of the connected repo list. Two new queues (`tests`, `repo_sync`), a Tests
+tab and new alert triggers (`test_failed`, `test_regression`). Branch is committed and pushed;
+no PR opened, no default-branch writes.
 
 **P13 — automated rollout policy: done in `gantry/rollout-policy`** (see §8). A per-repo
 policy auto-deploys after a green run's PR is recorded as merged, with a checker/admin
@@ -126,8 +133,8 @@ Legend: Done / Partial / Missing.
 
 | #   | Item                | Status     | Gap                                                                                                                              |
 | --- | ------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Upload all repos    | Partial    | One-by-one + `gh repo list` bulk import done (P2); no scheduled re-sync (P14)                                                    |
-| 2   | Auto testing        | Partial    | Tests run only during a change; no scheduled full-suite run (P14)                                                                |
+| 1   | Upload all repos    | Partial    | One-by-one + `gh repo list` bulk import (P2) and opt-in scheduled re-sync via `REPO_SYNC_INTERVAL_MINUTES` (P14); no GitHub webhooks |
+| 2   | Auto testing        | Partial    | Tests run during changes plus opt-in scheduled full-suite runs with an accepted baseline and per-run diff (P14)                   |
 | 3   | Auto resolving      | Partial    | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix (P15)                                                     |
 | 4   | Auto deployment     | Partial    | Post-PR deploy (P8), four-eyes rollback (P10) and auto rollout after a recorded green merge (P13); no merge webhook/polling, so a person still records the merge |
 | 5   | AI maker/checker    | Done       | Real separation                                                                                                                  |
@@ -135,7 +142,7 @@ Legend: Done / Partial / Missing.
 | 7   | Notifications       | Done       | In-app SSE + Slack webhook on status changes and alert rules (P11)                                                               |
 | 8   | Alerts              | Done (P11) | Rules, in-app inbox and deduped Slack routing for run/verify/health/critical findings                                            |
 | 9   | Security            | Partial    | Guardrails, static scan (P7), product deploy gate (P11) and runtime/WAF-style URL checks (P12); no Gantry CI gate (P20)          |
-| 10  | Health check        | Partial    | `/health` (infra) + per-repo checks with down alerts (P11); no scheduling (P14)                                                  |
+| 10  | Health check        | Partial    | `/health` (infra) + per-repo checks with down alerts (P11); runtime checks have opt-in scheduling (P12), no continuous monitor loop |
 
 ### Backend — systems needing update
 
@@ -144,14 +151,14 @@ Legend: Done / Partial / Missing.
 | 1   | Prompt for required update           | Done                        | Free-text change request per module                                                                               |
 | 2   | AI reviews system + proposes actions | Partial                     | Health notes only; no recommendations engine (P15)                                                                |
 | 3   | AI performs + requests review        | Done                        | Maker → human approval                                                                                            |
-| 4   | Integrate + regression testing       | Partial                     | One command; no coverage/regression baseline (P14)                                                                |
+| 4   | Integrate + regression testing       | Partial                     | One command plus scheduled full-suite runs with a coverage/regression baseline and per-run diff (P14)              |
 | 5   | Human accept/reject/modify           | Partial                     | Approve/revise/cancel; no inline edit of plan/diff (P17)                                                          |
 | 6   | View functions modular               | Partial                     | Modules/features/stories/criteria/screens yes; still JSON blobs for stories/criteria (P17)                        |
 | 7   | Update current function              | Partial                     | Via prompt only, not structured editor (P17)                                                                      |
 | 8   | Maintain versioning                  | Done                        | `ModuleVersion` snapshots + read-only version diff (P8)                                                           |
 | 9   | Test run update                      | Done                        | Verify step                                                                                                       |
 | 10  | Deployment                           | Partial                     | Post-PR deploy + manual tab (P8), four-eyes history/rollback (P10), auto rollout after recorded green merge (P13); no merge webhook                  |
-| 11  | Live                                 | Partial                     | Preview per change run and opt-in rollout environment/health gate (P13); no continuous monitoring (P14)                                            |
+| 11  | Live                                 | Partial                     | Preview per change run, opt-in rollout environment/health gate (P13) and opt-in full-suite scheduling with baseline diff (P14); no continuous monitor loop |
 | 12  | Maker/checker                        | Done (AI) / Partial (human) | Human login (P19)                                                                                                 |
 | 13  | Security                             | Partial                     | Static scan + assist (P7), deploy gate (P11) and runtime URL checks + assist (P12); Gantry CI still missing (P20) |
 
@@ -166,7 +173,7 @@ Legend: Done / Partial / Missing.
 | 5    | Acceptance criteria       | Partial (plan-level only; P17)                                                         |
 | 6    | Third-party API registry  | Missing (endpoints not classified; P18)                                                |
 | 7    | Detailed requirements     | Missing (P16)                                                                          |
-| 8–10 | Build / test / integrate  | Partial (P14/P17)                                                                      |
+| 8–10 | Build / test / integrate  | Partial (P17; scheduled tests + baseline diff done in P14)                              |
 | 11   | Preview + security checks | Partial (preview, static scan, runtime checks and product gate done; Gantry CI is P20) |
 | 12   | Deployment                | Partial (post-PR + manual + four-eyes rollback + recorded-merge auto rollout; no merge webhook) |
 
@@ -184,8 +191,9 @@ results and an actor/time activity log are shown, plus version counts and a vers
 preview, export/share (P4), a security scan page with severity filters and assist (P7), a
 manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per-row assist
 (P9), alert rules/inbox and gate status (P11), and a runtime-checks panel with Assist reuse
-(P12), and a Rollout tab with the policy, blockers and deployment history plus a "Record merge
-& roll out" action on green runs (P13). Missing: Gantry CI gating (P20), full login (P19).
+(P12), a Rollout tab with the policy, blockers and deployment history plus a "Record merge
+& roll out" action on green runs (P13), and a Tests tab with schedule config, run history,
+baseline acceptance and per-run diff (P14). Missing: Gantry CI gating (P20), full login (P19).
 Rollout/rollback with four-eyes is done (P10); the identity switcher in the header lets one
 person exercise both roles. Every open item is numbered P11–P20 in §9.
 
@@ -367,7 +375,7 @@ person exercise both roles. Every open item is numbered P11–P20 in §9.
   Deploy recorded SHA/output, rollback by checker succeeded, self-rollback 403,
   override rollback succeeded. All synthetic repos/runs/deployments/activity removed and
   repo config restored. `bun run check` (31 tests) and Web typecheck/format clean.
-- Next: P14 — scheduled tests + regression baseline; P13 is complete, full login remains optional.
+- Next: P15 — autonomous resolution; P13 is complete, full login remains optional.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -436,6 +444,38 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P14 complete — scheduled tests + regression baseline)
+
+- Branch `gantry/scheduled-tests` from `origin/main` at `1a35b54` (merged P13/PR #7); local
+  `main` was not touched, no PR opened and no AI attribution in code or commits.
+- Pure policy + 8 tests in `modules/tests/test-regression-policy.ts`: `parseTestOutput`
+  handles Jest/Vitest (`Tests: …`), compact Pytest summaries, coverage.py/coverage table
+  lines, ANSI colour and common failing-test line prefixes; `compareTests` reports coverage
+  deltas (0.5 pp tolerance), pass/fail/total deltas, added/resolved failing names and an
+  improved/regressed/unchanged verdict; `evaluateTestSchedule` gates on opt-in, a configured
+  command, a sane interval, in-flight runs and elapsed time.
+- Migration `20261126170000_add_scheduled_tests`: `TestSuiteRun` (status, trigger, command,
+  actor, parsed metrics, SHA, duration, timestamps), a single `TestBaseline` per repo, and
+  `Repo.testScheduleEnabled`, `testScheduleIntervalMinutes` (default 1440), `lastTestAt` and
+  `lastTestStatus`. Applied to the dev DB; Prisma client regenerated.
+- API: `TestsService`/controller with `GET /repos/:repoId/tests`, `GET …/tests/:runId`,
+  `PATCH …/tests/schedule`, `POST …/tests/run` and `POST …/tests/:runId/baseline`; workers run
+  the suite in a fresh sync of the repo clone, cap output at 20k chars and emit activity log
+  entries plus new `test_failed` / `test_regression` alerts when matching rules exist.
+  New `tests` and `repo_sync` BullMQ queues; both schedulers are worker-only and opt-in —
+  `TEST_SCHEDULER_TICK_MINUTES` (default 5, 0 disables) drives per-repo cadences and
+  `REPO_SYNC_INTERVAL_MINUTES` (default 0) re-imports the GitHub repo list through
+  `ReposService.importAll()`. `ReposModule` now exports `ReposService`.
+- Web: Tests tab with schedule toggles, run-now action, baseline card, run history table,
+  selected-run output and per-run diff; new types and hooks; alert trigger values extended.
+- Live smoke on :4101 with two synthetic repos: a manual run parsed 3/3 tests at 80% coverage;
+  accepting it as baseline then running a regressed 2/3 / 70% suite produced `coverageDelta
+  -10`, `failedDelta +1` and the new failing test name, and fired a `test_regression` alert;
+  activity logged schedule/run/baseline changes; enabling a schedule queued a `scheduled` run
+  on the next worker tick and it passed once the synthetic clone existed. Synthetic DB rows,
+  local clones, temporary `.env`/script and server processes were removed. API `bun run check`
+  passed 75 tests; web typecheck/format clean.
 
 ### 2026-11-26 (P13 complete — automated rollout policy)
 
@@ -810,7 +850,7 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P11 (done)** | Alert rules + CI security gate                              | Delivered in `gantry/alerts-ci`: rule CRUD, in-app alert history, Slack routing and per-entity dedupe for run/verify failures, health-down and critical findings; dismissal of false positives; a configurable gate blocking manual deploy, rollback and post-PR pipeline deploy with gate status in the repo header, Security page and Deploy panel. This is the _product_ gate for scanned repos; Gantry's own CI is P20. | existing #7/#8/#9, update #13, new #11, Frontend "CI gating"          |
 | **P12 (done)** | Runtime security checks                                     | Delivered in `gantry/runtime-security`: on-demand and worker-scheduled live URL checks with deterministic header/secret/debug/dependency rules, `kind: 'runtime'` reports reusing findings/Assist, a Security panel and run-config toggle, and a static-only product gate.                                                                                                                                                  | existing #9, update #13, Frontend "runtime security checks"           |
 | **P13 (done)** | Automated rollout policy                                    | Delivered in `gantry/rollout-policy`: per-repo auto-deploy after a recorded green PR merge with a chosen environment, optional pre-deploy health gate and a recorded checker/admin approver distinct from the maker; failed health checks can auto-rollback through P10's `Deployment` history. Merge detection remains manual; no webhook/polling.                                                                                      | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
-| **P14**        | Scheduled tests + regression baseline                       | Periodic full-suite runs per repo, a stored coverage/regression baseline with a per-run diff, and scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                                                             | existing #1/#2, update #4, new #8–10                                  |
+| **P14 (done)** | Scheduled tests + regression baseline                       | Delivered in `gantry/scheduled-tests`: per-repo opt-in full-suite runs on a worker tick, deterministic coverage/failure parsing, a stored baseline with per-run diff and alerts, a Tests tab, and opt-in scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                              | existing #1/#2, update #4, new #8–10                                  |
 | **P15**        | Autonomous resolution                                       | A bounded auto-fix loop beyond the current 3 maker retries, with cost/turn caps and human approval before PR; also a recommendations engine that proposes fixes from health/test signals. Never writes to the default branch.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16**        | Requirements + documentation generation                     | First-class `Requirement`/`Document` entities with CRUD and generation via the change pipeline, linked to modules/stories; covers "set up new requirements", "detailed requirements" and "documentation generation".                                                                                                                                                                                                        | new #1/#3/#7                                                          |
 | **P17**        | Structured editing (stories, criteria, function, plan/diff) | Replace the `Module.userStories`/`acceptanceCriteria` JSON blobs with first-class rows and an editor; add a structured "update a function" path and inline editing of plan/diff before approval.                                                                                                                                                                                                                            | update #5/#6/#7, new #4/#5, §4.2                                      |
@@ -818,8 +858,9 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P14 → P15 → P16 → P17 → P18 → P20 → P19 (login last, optional for
-the demo). P12 and P13 are shipped; the demo can use the security pages and rollout policy now.
+**Rough priority:** P15 → P16 → P17 → P18 → P20 → P19 (login last, optional for
+the demo). P12–P14 are shipped; the demo can use the security pages, rollout policy and
+scheduled test baseline now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and
