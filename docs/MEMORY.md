@@ -11,10 +11,10 @@ must move to free models.
 
 **Next task (in order):**
 
-1. **P8 — deploy UI + version diff + inline editing: done** (see §5/§8). Manual deploy button,
-   per-version snapshot diff, and inline editing of module stories/acceptance criteria. Next
-   milestone (P9): finish the 22-row audit scorecard on free models (OpenCode free-limit hit
-   during the P1 smoke), then human roles/four-eyes approvals.
+1. **P9 — deterministic 22-row audit scorecard: done** (see §5/§8). The read-only audit engine
+   now produces all 22 rows without any model call, so free-model rate limits can no longer
+   block the scorecard. "Assist to implement" still routes through the AI change pipeline. Next
+   milestone (P10): human roles / four-eyes approvals and rollout/rollback.
 
 **P2 — cheap headline wins: all done** (see §5): Slack webhooks, deploy step, bulk repo
 import, per-repo health checks, auth-lite (User + `Run.approvedBy`).
@@ -149,16 +149,17 @@ Legend: Done / Partial / Missing.
 | 12 | Deployment | Partial (post-PR + manual; no rollout/rollback) |
 
 ### 22-row audit dashboard
-**0% as a feature.** Only three underlying data points exist (endpoints, test files, health).
-No scores, recommendations, assist, or re-run.
+**Done (P9):** a deterministic read-only engine produces all 22 rows with status, score,
+evidence and a recommendation per non-good row, with no model call. "Assist to implement"
+routes a row's recommendation through the change pipeline; Re-run regenerates the scorecard.
 
 ### Frontend assistant
-~85%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints,
+~95%: modules/features/stories/criteria/endpoints/screens are viewable, features/endpoints,
 module stories/criteria and test cases are editable, module/feature rebuild is one click,
 results and an actor/time activity log are shown, plus version counts and a version diff (P8),
-preview, export/share (P4), a security scan page with severity filters and assist (P7), and
-a manual Deploy tab with status/output (P8). Missing: the 22-row audit scorecard, runtime
-security checks, rollout/rollback.
+preview, export/share (P4), a security scan page with severity filters and assist (P7), a
+manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per-row assist
+(P9). Missing: runtime security checks, rollout/rollback, human roles/four-eyes.
 
 ## 4. Structural blockers
 
@@ -290,8 +291,21 @@ security checks, rollout/rollback.
 - Smoke (API :4101): deploy of a harmless `printf` command returned `ok` with captured output;
   versions list/diff of a synthetic v2 returned 12 changes; module PATCH persisted and logged;
   all synthetic rows and activity were removed afterwards.
-- Next: P9 — finish the 22-row audit scorecard on free models; then human roles/four-eyes
-  approvals and rollout/rollback.
+
+**P9 — deterministic 22-row audit scorecard (complete 2026-11-25):**
+- Replaced the single `audit`-role model call with a read-only static engine (`audit.rules.ts`)
+  that walks the clone and produces all 22 `AUDIT_CHECKS` rows in dashboard order: status,
+  0–100 score, evidence and a recommendation for every non-good row. Reuses the P7 secret
+  scanner for the "No hard-coded secrets" row. No AI, network or commands, so it works under
+  free-model rate limits. Four new unit tests keep the row count, order and invariants honest.
+- `AuditReport.summary` is now persisted (`20261125190000_add_audit_report_summary`) and shown
+  on the page with good/warning/critical/unknown counts; the empty state reads "Audit running"
+  while the worker fills the rows. `AuditService` no longer injects `AGENT_ADAPTER` and
+  `AuditModule` no longer imports `AgentsModule`. "Assist to implement" still creates a normal
+  change run from the recommendation, so the AI pipeline remains the fix path.
+- Smoke (API :4101 + worker): `POST /repos/:id/audit` produced a 22-row scorecard with a
+  persisted summary in ~1s; the smoke report was deleted afterwards.
+- Next: P10 — human roles / four-eyes approvals and rollout/rollback.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -351,13 +365,23 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Thirteen unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff) — no
-  pipeline/API integration tests yet, so "auto testing" still means the product's per-change
-  verify step, not Gantry's CI.
+- Seventeen unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff, P9
+  audit rules) — no pipeline/API integration tests yet, so "auto testing" still means the
+  product's per-change verify step, not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-25 (P9 complete — deterministic 22-row audit scorecard)
+- Branch `gantry/audit-scorecard` from `main`; P9 landed via PR #3 (commit `242dd6e`).
+- API: new `audit.rules.ts` (static engine) + 4 unit tests; `AuditService.runReport` now calls
+  it instead of the model, persists `summary`, and drops the `AGENT_ADAPTER` injection;
+  `AuditModule` drops `AgentsModule`; `AuditReport.summary` migration + Prisma regenerate.
+- Web: `AuditReport.summary` type, status counts and a "Audit running" empty state on the
+  audit page.
+- API `bun run check` (17 tests) and web format/typecheck/build clean; live smoke with API
+  :4101 + worker produced a 22-row scorecard in ~1s, then the smoke report was deleted.
 
 ### 2026-11-25 (P8 complete — deploy UI, version diff, inline editing)
 - P5–P7 landed on `main` via PR #1 (merge commit `52bacbf`); P8 landed via PR #2 from

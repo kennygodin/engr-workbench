@@ -1,7 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   ConflictException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,15 +11,9 @@ import {
   QUEUES,
   type AuditJob,
 } from '../../infrastructure/queue/queue.constants';
-import {
-  AGENT_ADAPTER,
-  auditSchema,
-  toOutputSchema,
-  type AgentAdapter,
-} from '../agents';
 import { RunsService } from '../runs/runs.service';
 import { WorkspacesService } from '../workspaces';
-import { AUDIT_INSTRUCTIONS, auditPrompt } from './audit.prompts';
+import { auditRepository } from './audit.rules';
 
 @Injectable()
 export class AuditService {
@@ -30,7 +23,6 @@ export class AuditService {
     private readonly prisma: PrismaService,
     private readonly workspaces: WorkspacesService,
     private readonly runs: RunsService,
-    @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
     @InjectQueue(QUEUES.AUDIT) private readonly queue: Queue<AuditJob>,
   ) {}
 
@@ -70,41 +62,36 @@ export class AuditService {
     });
   }
 
-  /** Worker: audit the clone and save the report's items. */
+  /**
+   * Worker: read-only deterministic audit of the clone (P9). No model call or network
+   * access, so a scorecard is always produced even when free models are rate-limited.
+   */
   async runReport(reportId: string) {
     const report = await this.prisma.auditReport.findUniqueOrThrow({
       where: { id: reportId },
       include: { repo: true },
     });
     const clone = await this.workspaces.syncClone(report.repo);
-    const result = await this.agent.run({
-      role: 'audit',
-      cwd: clone.path,
-      prompt: auditPrompt(report.repo.fullName),
-      instructions: AUDIT_INSTRUCTIONS,
-      outputSchema: toOutputSchema(auditSchema),
-      effort: 'medium',
-      onEvent: () => {},
+    const result = await auditRepository(clone.path, {
+      fullName: report.repo.fullName,
+      buildCommand: report.repo.buildCommand,
+      testCommand: report.repo.testCommand,
+      healthCheckUrl: report.repo.healthCheckUrl,
+      healthCheckCommand: report.repo.healthCheckCommand,
+      deployCommand: report.repo.deployCommand,
     });
-    if (!result.ok) throw new Error(`Audit failed: ${result.summary}`);
-    const parsed = auditSchema.safeParse(result.structured);
-    if (!parsed.success) {
-      throw new Error(
-        `Audit output did not match the schema: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`,
-      );
-    }
     await this.prisma.$transaction([
+      this.prisma.auditReport.update({
+        where: { id: reportId },
+        data: { summary: result.summary },
+      }),
       this.prisma.auditItem.deleteMany({ where: { reportId } }),
       this.prisma.auditItem.createMany({
-        data: parsed.data.items.map((item, index) => ({
-          reportId,
-          index,
-          ...item,
-        })),
+        data: result.items.map((item, index) => ({ reportId, index, ...item })),
       }),
     ]);
     this.logger.log(
-      `Audit for ${report.repo.fullName} saved with ${parsed.data.items.length} rows`,
+      `Audit for ${report.repo.fullName} saved with ${result.items.length} rows`,
     );
   }
 }
