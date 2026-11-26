@@ -21,6 +21,7 @@ import { RolloutModule } from './modules/rollout';
 import { TestsModule } from './modules/tests';
 import { AutonomyModule } from './modules/autonomy';
 import { RequirementsModule } from './modules/requirements';
+import { ApiRegistryModule } from './modules/api-registry';
 
 /** API process: accepts requests and streams run events. Slow work goes to the worker through BullMQ. */
 @Module({
@@ -48,6 +49,7 @@ import { RequirementsModule } from './modules/requirements';
     TestsModule,
     AutonomyModule,
     RequirementsModule,
+    ApiRegistryModule,
   ],
   providers: [
     {

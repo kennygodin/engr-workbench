@@ -2,6 +2,7 @@ import type { RouteObject } from "react-router";
 import { AppShell } from "@/components/layout/app-shell";
 import { ApprovalsPage } from "@/features/approvals/pages/approvals-page";
 import { AuditPage } from "@/features/audit/pages/audit-page";
+import { ApiRegistryPage } from "@/features/api-registry/pages/api-registry-page";
 import { ModuleDetailPage } from "@/features/modules/pages/module-detail-page";
 import { OverviewPage } from "@/features/overview/pages/overview-page";
 import { RepoDetailPage } from "@/features/repos/pages/repo-detail-page";
@@ -21,6 +22,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/repos/:repoId", element: <RepoDetailPage /> },
       { path: "/repos/:repoId/audit", element: <AuditPage /> },
       { path: "/repos/:repoId/requirements", element: <RequirementsPage /> },
+      { path: "/repos/:repoId/apis", element: <ApiRegistryPage /> },
       { path: "/repos/:repoId/security", element: <SecurityPage /> },
       { path: "/modules/:moduleId", element: <ModuleDetailPage /> },
       { path: "/runs", element: <RunsPage /> },

@@ -52,7 +52,17 @@ async function snapshot(prisma: PrismaService, repoId: string) {
       modules: {
         where: { isDeleted: false },
         orderBy: { name: 'asc' },
-        include: { screens: { orderBy: { name: 'asc' } } },
+        include: {
+          screens: { orderBy: { name: 'asc' } },
+          endpointEntities: {
+            orderBy: { path: 'asc' },
+            include: { provider: { select: { name: true } } },
+          },
+        },
+      },
+      apiProviders: {
+        orderBy: { name: 'asc' },
+        include: { endpoints: { select: { method: true, path: true } } },
       },
       auditReports: {
         orderBy: { createdAt: 'desc' },
@@ -62,11 +72,12 @@ async function snapshot(prisma: PrismaService, repoId: string) {
     },
   });
   if (!repo) throw new NotFoundException('Repo not found');
-  const { modules, auditReports, ...meta } = repo;
+  const { modules, auditReports, apiProviders, ...meta } = repo;
   return {
     exportedAt: new Date().toISOString(),
     repo: meta,
     modules,
+    apiProviders,
     audit: auditReports[0] ?? null,
   };
 }
@@ -108,19 +119,30 @@ function markdown(data: Snapshot) {
         lines.push(`- ${screen.title ?? screen.name} — \`${screen.path}\``);
       }
     }
-    if (module.endpoints) {
+    if (module.endpointEntities.length) {
       lines.push('', '**Endpoints**', '');
-      for (const endpoint of module.endpoints as {
-        method: string;
-        path: string;
-        description: string;
-      }[]) {
+      for (const endpoint of module.endpointEntities) {
+        const tag =
+          endpoint.kind === 'third_party'
+            ? ` [third-party${endpoint.provider ? ` · ${endpoint.provider.name}` : ''}]`
+            : '';
         lines.push(
-          `- \`${endpoint.method} ${endpoint.path}\` — ${endpoint.description}`,
+          `- \`${endpoint.method} ${endpoint.path}\` — ${endpoint.description}${tag}`,
         );
       }
     }
     lines.push('');
+  }
+  if (data.apiProviders.length) {
+    lines.push('', `## Third-party APIs (${data.apiProviders.length})`, '');
+    for (const provider of data.apiProviders) {
+      lines.push(
+        `- **${provider.name}** — auth: ${provider.auth}, owner: ${provider.owner ?? 'unassigned'}, docs: ${provider.docsUrl ?? 'none'}`,
+      );
+      for (const endpoint of provider.endpoints) {
+        lines.push(`  - \`${endpoint.method} ${endpoint.path}\``);
+      }
+    }
   }
   if (data.audit?.items.length) {
     lines.push(`## Audit (${data.audit.items.length} rows)`, '');

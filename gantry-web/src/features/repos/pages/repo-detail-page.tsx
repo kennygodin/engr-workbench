@@ -56,6 +56,7 @@ import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
 import { RolloutPanel } from "@/features/rollout/components/rollout-panel";
 import { RequirementsPanel } from "@/features/requirements/components/requirements-panel";
+import { ApiRegistryPanel } from "@/features/api-registry/components/api-registry-panel";
 import { TestsPanel } from "@/features/tests/components/tests-panel";
 import { shortSha, timeAgo } from "@/lib/format";
 import type { Deployment, ModuleHealth, Repo } from "@/lib/types";
@@ -194,6 +195,7 @@ export function RepoDetailPage() {
               Modules {modules.data ? `(${modules.data.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="requirements">Requirements</TabsTrigger>
+            <TabsTrigger value="apis">APIs</TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="tests">Tests</TabsTrigger>
             <TabsTrigger value="autonomy">Recommendations</TabsTrigger>
@@ -289,6 +291,10 @@ export function RepoDetailPage() {
 
           <TabsContent value="requirements" className="pt-4">
             <RequirementsPanel repo={data} />
+          </TabsContent>
+
+          <TabsContent value="apis" className="pt-4">
+            <ApiRegistryPanel repo={data} />
           </TabsContent>
 
           <TabsContent value="runs" className="pt-4">
