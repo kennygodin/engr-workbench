@@ -16,6 +16,7 @@ import {
   type IndexOutput,
 } from '../agents';
 import { ActivityService } from '../activity';
+import { syncIndexedEndpoints } from '../api-registry/endpoint-sync';
 import { replaceIndexedCatalogItems } from '../catalog/catalog-items';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
@@ -270,22 +271,7 @@ export class IndexProcessor extends WorkerHost {
             },
           });
         }
-        await tx.endpoint.deleteMany({ where: { moduleId } });
-        const endpointSeen = new Set<string>();
-        for (const endpoint of output.endpoints) {
-          await tx.endpoint.create({
-            data: {
-              moduleId,
-              slug: uniqueSlug(
-                endpointSeen,
-                `${endpoint.method} ${endpoint.path}`,
-              ),
-              method: endpoint.method,
-              path: endpoint.path,
-              description: endpoint.description,
-            },
-          });
-        }
+        await syncIndexedEndpoints(tx, moduleId, output.endpoints);
         await tx.screen.deleteMany({ where: { moduleId } });
         const screenSeen = new Set<string>();
         for (const screen of output.screens ?? []) {
@@ -438,22 +424,7 @@ export class IndexProcessor extends WorkerHost {
           });
         }
 
-        await tx.endpoint.deleteMany({ where: { moduleId: saved.id } });
-        const endpointSeen = new Set<string>();
-        for (const endpoint of module.endpoints) {
-          await tx.endpoint.create({
-            data: {
-              moduleId: saved.id,
-              slug: uniqueSlug(
-                endpointSeen,
-                `${endpoint.method} ${endpoint.path}`,
-              ),
-              method: endpoint.method,
-              path: endpoint.path,
-              description: endpoint.description,
-            },
-          });
-        }
+        await syncIndexedEndpoints(tx, saved.id, module.endpoints);
 
         await tx.screen.deleteMany({ where: { moduleId: saved.id } });
         const screenSeen = new Set<string>();

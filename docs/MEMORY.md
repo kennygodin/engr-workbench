@@ -9,16 +9,21 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P18 — third-party API registry.** P17 is implemented in
-`gantry/structured-editing` (see §8); commit/push it and open a PR only after a person approves.
-Every remaining gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9
-instead. P19 (full login) is optional for the demo; all other P items are still open.
+**Next task: P20 — Gantry CI + integration tests.** P18 is implemented in
+`gantry/api-registry` from `origin/main` at `9247c43` (the P17 merge; see §8); committed,
+pushed and opened as PR #12 after approval. Every remaining gap is numbered **P11–P20 in §9**;
+do not invent new
+P numbers, add them to §9 instead. P19 (full login) is optional for the demo.
 
-**P17 — structured editing: implemented in `gantry/structured-editing`** (see §8). First-class
+**P18 — third-party API registry: implemented in `gantry/api-registry`** (see §8). Endpoints
+are classified internal vs consumed third-party and link to repo-scoped provider rows carrying
+auth, owner and docs; deterministic suggestions can be applied by a person, and registry fields
+survive re-indexing. Committed and pushed, then opened as PR #12 after approval.
+
+**P17 — structured editing: done in `gantry/structured-editing`** (see §8). First-class
 `Story`/`Criterion` rows with a module editor, a structured function-update path, and in-place
 plan/diff edits before approval. The legacy module arrays remain a synchronized mirror for
-existing prompts, version diffs and exports. Committed and pushed, then opened as PR #11 after
-approval.
+existing prompts, version diffs and exports. Merged into `main` via PR #11 as `9247c43`.
 
 **P16 — requirements + documentation: done in `gantry/requirements-docs`** (see §8). First-class
 `Requirement`/`Document` rows with CRUD, exact user-story links, read-only generation runs on
@@ -461,6 +466,43 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P18 complete — third-party API registry)
+
+- Branch `gantry/api-registry` from `origin/main` at `9247c43` (merged P17/PR #11); local
+  `main` was not touched, no AI attribution, no default-branch writes, and PR #12 was opened
+  only after explicit approval.
+- Pure policy + 11 tests in `modules/api-registry/api-registry.policy.ts`: known-provider
+  catalogue with auth/docs defaults, deterministic internal vs third-party classification from
+  route text, provider slug/auth helpers, registry summary counts, and preservation of a
+  person's fields across re-index. A further 2 tests in `endpoint-sync.test.ts` exercise the
+  extracted indexer sync with a fake transaction, and 3 DTO tests cover blank docs URLs being
+  converted to `null` while non-URLs are rejected.
+- Migration `20261126194500_add_api_registry`: repo-scoped `api_providers` table (name/slug,
+  auth, owner, docs URL, description, actor) plus `endpoints.kind`, `notes` and `provider_id`
+  with a `SET NULL` FK. Applied to the dev DB; Prisma client regenerated.
+- API: `ApiRegistryModule` with `GET /repos/:repoId/api-registry`, suggestion listing/apply,
+  provider CRUD, and `PATCH /api-registry/endpoints/:id`. Suggestions are read-only until
+  applied; applying one auto-registers a known provider from the catalogue. Cross-repo
+  provider links are rejected; every write is audited through `ActivityService`. Export now
+  includes providers and labels third-party routes in JSON/markdown.
+- Indexing: endpoint rows are upserted by their unique `(moduleId, slug)` and stale slugs are
+  deleted, so re-indexing refreshes method/path/description without discarding a human's
+  classification, provider link or notes. Both full re-index and module rebuild use the same
+  `syncIndexedEndpoints` helper.
+- Web: `Endpoint` types extended and new registry types/hooks added; an APIs tab on repo detail
+  plus a `/repos/:repoId/apis` deep link provide provider CRUD, summary counts, filterable
+  endpoint classification, selectable suggestions and audited activity invalidation.
+- Live smoke on :4101 + dev DB with a synthetic repo/module: 3 endpoints classified from text,
+  suggestions applied (Stripe auto-registered), a custom provider linked manually with notes,
+  markdown export verified, activity entries recorded, and a bad provider link rejected (400).
+  The synthetic repo and all registry rows were deleted. API `bun run check` passed 129 tests
+  (16 P18); web typecheck/format are clean.
+- TypeScript 6 follow-up: `gantry-api/tsconfig.json` now sets `rootDir: "./src"` so an emitting
+  `tsc -p tsconfig.json` no longer fails with TS5011 ("common source directory ... rootDir ...
+  must be explicitly set"). `tsconfig.build.json` now excludes `**/*.test.ts` as well as
+  `**/*.spec.ts`, so `bun run build` no longer tries to compile Bun test files. Verified API
+  emit, `bun run build`, `bun run check`, and web typecheck/format/build after the change.
 
 ### 2026-11-26 (P17 complete — structured editing)
 
@@ -970,13 +1012,14 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P15 (done)** | Autonomous resolution                                       | Delivered in `gantry/autonomous-resolution`: signal-derived recommendations, opt-in bounded extra maker attempts with turn/cost/time caps and telemetry, and a human-only PR gate (distinct checker/admin, no override, no default branch). Committed and pushed; opened as PR #9.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; opened as PR #10 after approval.                                    | new #1/#3/#7                                                          |
 | **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
-| **P18**        | Third-party API registry                                    | Classify endpoints internal vs consumed third-party; a registry of provider, auth, owner and docs, linked to modules.                                                                                                                                                                                                                                                                                                       | new #6                                                                |
+| **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; opened as PR #12 after approval.                                                                                                   | new #6                                                                |
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P18 → P20 → P19 (login last, optional for the demo). P12–P17 are
-shipped; the demo can use the security pages, rollout policy, scheduled test baseline, bounded
-autonomous fixes, first-class requirements/documents and structured editing now.
+**Rough priority:** P20 → P19 (login last, optional for the demo). P12–P18 are shipped; the
+demo can use the security pages, rollout policy, scheduled test baseline, bounded autonomous
+fixes, first-class requirements/documents, structured editing and the third-party API registry
+now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and

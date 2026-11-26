@@ -294,6 +294,59 @@ export type Feature = {
   userStories: string[];
   createdAt: string;
 };
+export type ApiKind = "internal" | "third_party" | string;
+export type ApiAuth =
+  "none" | "api_key" | "oauth2" | "bearer" | "basic" | "mtls";
+export type ApiProvider = {
+  id: string;
+  repoId: string;
+  slug: string;
+  name: string;
+  auth: ApiAuth | string;
+  owner: string | null;
+  docsUrl: string | null;
+  description: string | null;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+  endpointCount: number;
+};
+export type RegistryEndpoint = {
+  id: string;
+  moduleId: string;
+  slug: string;
+  method: string;
+  path: string;
+  description: string;
+  kind: ApiKind;
+  notes: string | null;
+  providerId: string | null;
+  provider: Pick<ApiProvider, "id" | "name" | "slug"> | null;
+  module: { id: string; name: string; slug: string };
+  createdAt: string;
+};
+export type ApiRegistryOverview = {
+  providers: ApiProvider[];
+  endpoints: RegistryEndpoint[];
+  summary: {
+    total: number;
+    internal: number;
+    thirdParty: number;
+    linked: number;
+    unlinked: number;
+  };
+};
+export type ApiSuggestion = {
+  endpointId: string;
+  method: string;
+  path: string;
+  currentKind: ApiKind;
+  suggestedKind: ApiKind;
+  providerSlug: string | null;
+  providerName: string | null;
+  reason: string;
+  needsProvider: boolean;
+};
 export type Endpoint = {
   id: string;
   moduleId: string;
@@ -301,6 +354,9 @@ export type Endpoint = {
   method: string;
   path: string;
   description: string;
+  kind: ApiKind;
+  notes: string | null;
+  providerId: string | null;
   createdAt: string;
 };
 export type TestResult = {

@@ -193,6 +193,8 @@ model Repo {
   autoFixRuns   AutoFixRun[]
   requirements  Requirement[]
   documents     Document[]
+  /// Third-party API registry (P18).
+  apiProviders  ApiProvider[]
 
   @@map("repos")
 }
@@ -342,12 +344,42 @@ model Endpoint {
   method      String
   path        String
   description String
+  /// "internal" (own route) or "third_party" (consumed external API) — P18.
+  kind        String   @default("internal")
+  notes       String?
+  providerId  String?  @map("provider_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  module   Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  provider ApiProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
 
   @@unique([moduleId, slug])
+  @@index([providerId])
   @@map("endpoints")
+}
+
+/// A consumed third-party API registered for a repo (P18). Endpoints link here
+/// with their own classification, so one provider can serve several modules.
+model ApiProvider {
+  id          String   @id @default(uuid()) @db.Uuid
+  repoId      String   @map("repo_id") @db.Uuid
+  slug        String
+  name        String
+  /// "none", "api_key", "oauth2", "bearer", "basic" or "mtls".
+  auth        String   @default("none")
+  owner       String?
+  docsUrl     String?  @map("docs_url")
+  description String?
+  actor       String   @default("user")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo      Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  endpoints Endpoint[]
+
+  @@unique([repoId, slug])
+  @@index([repoId])
+  @@map("api_providers")
 }
 
 /// A test case attached to a module, with its observed results (P5).
