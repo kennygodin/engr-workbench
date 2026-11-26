@@ -6,10 +6,17 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 
 /** Entity includes used by every module response, so the UI can edit them. */
 const catalogInclude = {
+  stories: {
+    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+  },
+  criteria: {
+    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+  },
   screens: { orderBy: { name: 'asc' as const } },
   featureEntities: { orderBy: { name: 'asc' as const } },
   endpointEntities: { orderBy: { path: 'asc' as const } },
@@ -17,7 +24,7 @@ const catalogInclude = {
     orderBy: { name: 'asc' as const },
     include: { results: { orderBy: { createdAt: 'desc' as const }, take: 5 } },
   },
-} as const;
+} satisfies Prisma.ModuleInclude;
 
 /** Present first-class entities under the names the dashboard already uses. */
 function present<

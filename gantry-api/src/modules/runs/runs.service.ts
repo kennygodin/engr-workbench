@@ -1,24 +1,38 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import type { RunStatus } from '../../generated/prisma/client';
+import type { Prisma, RunStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import {
   PIPELINE_JOBS,
   QUEUES,
   type RunJob,
 } from '../../infrastructure/queue/queue.constants';
+import { planSchema } from '../agents';
 import { ActivityService } from '../activity';
 import { evaluateAutoFixPrGate } from '../autonomy/autonomy-policy';
+import {
+  canEditDiff,
+  canEditPlan,
+  validateDiffPatch,
+} from '../catalog/structured-editing.policy';
 import { RunStateService } from '../events';
 import { evaluateApproval } from '../identity';
 import { IdentityService } from '../identity';
-import type { ApproveDto, CreateChangeRunDto } from './runs.dto';
+import { buildFunctionUpdatePrompt } from './function-update.prompt';
+import type {
+  ApproveDto,
+  CreateChangeRunDto,
+  EditDiffDto,
+  EditPlanDto,
+  FunctionUpdateDto,
+} from './runs.dto';
 
 const ACTIVE: RunStatus[] = [
   'queued',
@@ -84,6 +98,103 @@ export class RunsService {
     });
     await this.enqueue(run.id, PIPELINE_JOBS.PLAN);
     return run;
+  }
+
+  /** Structured "update a function" request turned into a normal change run. */
+  async createFunctionUpdate(dto: FunctionUpdateDto) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: dto.moduleId },
+      select: { id: true, repoId: true, name: true, isDeleted: true },
+    });
+    if (!module || module.isDeleted)
+      throw new NotFoundException('Module not found');
+    const prompt = buildFunctionUpdatePrompt({
+      moduleName: module.name,
+      symbol: dto.symbol,
+      file: dto.file,
+      currentBehavior: dto.currentBehavior,
+      desiredBehavior: dto.desiredBehavior,
+      criteria: dto.criteria ?? [],
+    });
+    const run = await this.createChange({
+      repoId: module.repoId,
+      moduleId: module.id,
+      prompt,
+      requestedBy: dto.requestedBy,
+    });
+    await this.activity.log({
+      repoId: module.repoId,
+      actor: dto.requestedBy,
+      action: 'function.update_requested',
+      entityType: 'module',
+      entityId: module.id,
+      summary: `Requested a structured update of ${dto.symbol.trim()}`,
+      after: asJson({ symbol: dto.symbol, file: dto.file ?? null, prompt }),
+    });
+    return run;
+  }
+
+  /** Human edits to the plan are stored and stamped before the approval gate. */
+  async editPlan(id: string, dto: EditPlanDto) {
+    const run = await this.expectStatus(id, 'awaiting_plan_approval');
+    if (!canEditPlan(run.status))
+      throw new ConflictException('The plan is no longer editable');
+    const parsed = planSchema.safeParse(dto.plan);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => issue.message)
+        .join('; ');
+      throw new BadRequestException(`Invalid plan: ${detail}`);
+    }
+    const actor = dto.actor?.trim() || 'user';
+    await this.prisma.run.update({
+      where: { id },
+      data: {
+        plan: parsed.data as Prisma.InputJsonValue,
+        planEditedBy: actor,
+        planEditedAt: new Date(),
+      },
+    });
+    await this.activity.log({
+      repoId: run.repoId,
+      actor,
+      action: 'plan.edited',
+      entityType: 'run',
+      entityId: id,
+      summary: `Edited the plan for run ${id.slice(0, 8)}`,
+      before: asJson(run.plan),
+      after: asJson(parsed.data),
+    });
+    return this.get(id);
+  }
+
+  /** Human edits to the review diff are stamped and never touch the worktree. */
+  async editDiff(id: string, dto: EditDiffDto) {
+    const run = await this.expectStatus(id, 'awaiting_change_approval');
+    if (!canEditDiff(run.status))
+      throw new ConflictException('The diff is no longer editable');
+    const validation = validateDiffPatch(dto.diff);
+    if (!validation.ok) throw new BadRequestException(validation.reason);
+    const actor = dto.actor?.trim() || 'user';
+    await this.prisma.run.update({
+      where: { id },
+      data: {
+        diff: dto.diff.trim(),
+        diffEditedBy: actor,
+        diffEditedAt: new Date(),
+      },
+    });
+    await this.activity.log({
+      repoId: run.repoId,
+      actor,
+      action: 'diff.edited',
+      entityType: 'run',
+      entityId: id,
+      summary: `Edited the review diff for run ${id.slice(0, 8)}`,
+      before: { diff: run.diff ?? '' },
+      after: { diff: dto.diff.trim() },
+    });
+    return this.get(id);
   }
 
   async approvePlan(id: string, dto: ApproveDto) {
@@ -235,4 +346,8 @@ export class RunsService {
       { jobId: `${runId}:${job}:${Date.now()}` },
     );
   }
+}
+
+function asJson(value: unknown): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
 }

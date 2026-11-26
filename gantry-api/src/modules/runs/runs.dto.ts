@@ -1,6 +1,8 @@
 import {
+  IsArray,
   IsBoolean,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -29,6 +31,65 @@ export class CreateChangeRunDto {
   @IsString()
   @MaxLength(100)
   requestedBy?: string;
+}
+
+/** Structured "update a function" request (P17). */
+export class FunctionUpdateDto {
+  @IsUUID()
+  moduleId: string;
+
+  @IsString()
+  @MaxLength(300)
+  symbol: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  file?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  currentBehavior?: string;
+
+  @IsString()
+  @MinLength(5)
+  @MaxLength(4000)
+  desiredBehavior: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  criteria?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  requestedBy?: string;
+}
+
+/** In-place edit of a plan while it awaits approval (P17). */
+export class EditPlanDto {
+  @IsObject()
+  plan: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  actor?: string;
+}
+
+/** In-place edit of the review diff while it awaits approval (P17). */
+export class EditDiffDto {
+  @IsString()
+  @MaxLength(120_000)
+  diff: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  actor?: string;
 }
 
 export class RevisePlanDto {

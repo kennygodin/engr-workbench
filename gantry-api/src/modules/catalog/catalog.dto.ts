@@ -1,11 +1,15 @@
 import {
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
+import { MAX_ITEM_LENGTH } from './structured-editing.policy';
 
 export class ActorDto {
   @IsOptional()
@@ -27,6 +31,21 @@ export class UpdateModuleDto extends ActorDto {
   @IsString({ each: true })
   @MaxLength(2000, { each: true })
   acceptanceCriteria?: string[];
+}
+
+/** One editable story or acceptance-criterion row (P17). */
+export class CreateCatalogItemDto extends ActorDto {
+  @IsString()
+  @MaxLength(MAX_ITEM_LENGTH)
+  text: string;
+}
+
+export class UpdateCatalogItemDto extends CreateCatalogItemDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  position?: number;
 }
 
 export class UpdateFeatureDto extends ActorDto {

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { uniqueSlug } from './catalog.slug';
@@ -12,7 +16,19 @@ import type {
   UpdateModuleDto,
   UpdateTestCaseDto,
 } from './catalog.dto';
+import {
+  mergeCatalogTexts,
+  normalizeCatalogText,
+} from './structured-editing.policy';
 import { diffVersions } from './version-diff';
+
+export type CatalogItemKind = 'story' | 'criterion';
+
+interface CatalogItemInput {
+  text: string;
+  position?: number;
+  actor?: string;
+}
 
 /**
  * Edits the catalog at entity granularity. Each write updates the
@@ -41,9 +57,22 @@ export class CatalogService {
     if (!module) throw new NotFoundException('Module not found');
 
     const data: Prisma.ModuleUpdateInput = {};
-    if (dto.userStories !== undefined) data.userStories = dto.userStories;
-    if (dto.acceptanceCriteria !== undefined)
-      data.acceptanceCriteria = dto.acceptanceCriteria;
+    if (dto.userStories !== undefined) {
+      data.userStories = await this.replaceAllItems(
+        'story',
+        id,
+        dto.userStories,
+        dto.actor,
+      );
+    }
+    if (dto.acceptanceCriteria !== undefined) {
+      data.acceptanceCriteria = await this.replaceAllItems(
+        'criterion',
+        id,
+        dto.acceptanceCriteria,
+        dto.actor,
+      );
+    }
     const updated = await this.prisma.module.update({ where: { id }, data });
 
     const touched = [
@@ -67,6 +96,119 @@ export class CatalogService {
       }),
     });
     return updated;
+  }
+
+  /** First-class story/criterion rows behind the module editor (P17). */
+  async listCatalogItems(moduleId: string, kind: CatalogItemKind) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      select: { id: true },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+    const orderBy = [
+      { position: 'asc' as const },
+      { createdAt: 'asc' as const },
+    ];
+    return kind === 'story'
+      ? this.prisma.story.findMany({ where: { moduleId }, orderBy })
+      : this.prisma.criterion.findMany({ where: { moduleId }, orderBy });
+  }
+
+  async createCatalogItem(
+    moduleId: string,
+    kind: CatalogItemKind,
+    dto: CatalogItemInput,
+  ) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      select: { repoId: true, name: true },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+    const text = normalizeCatalogText(dto.text);
+    if (!text) throw new BadRequestException('Text must not be blank');
+    const position = dto.position ?? (await this.nextPosition(kind, moduleId));
+    const created =
+      kind === 'story'
+        ? await this.prisma.story.create({
+            data: {
+              moduleId,
+              text,
+              position,
+              actor: dto.actor ?? 'user',
+            },
+          })
+        : await this.prisma.criterion.create({
+            data: {
+              moduleId,
+              text,
+              position,
+              actor: dto.actor ?? 'user',
+            },
+          });
+    await this.syncItemMirror(moduleId);
+    await this.activity.log({
+      repoId: module.repoId,
+      actor: dto.actor,
+      action: kind === 'story' ? 'story.created' : 'criterion.created',
+      entityType: kind,
+      entityId: created.id,
+      summary: `Added ${this.itemLabel(kind)} to "${module.name}"`,
+      after: asJson(created),
+    });
+    return created;
+  }
+
+  async updateCatalogItem(
+    id: string,
+    kind: CatalogItemKind,
+    dto: CatalogItemInput,
+  ) {
+    const context = await this.findItem(id, kind);
+    if (!context)
+      throw new NotFoundException(`${this.itemLabel(kind)} not found`);
+    const text = normalizeCatalogText(dto.text);
+    if (!text) throw new BadRequestException('Text must not be blank');
+    const data = {
+      text,
+      ...(dto.position !== undefined ? { position: dto.position } : {}),
+    };
+    const updated =
+      kind === 'story'
+        ? await this.prisma.story.update({ where: { id }, data })
+        : await this.prisma.criterion.update({ where: { id }, data });
+    await this.syncItemMirror(context.moduleId);
+    await this.activity.log({
+      repoId: context.repoId,
+      actor: dto.actor,
+      action: kind === 'story' ? 'story.updated' : 'criterion.updated',
+      entityType: kind,
+      entityId: id,
+      summary: `Updated ${this.itemLabel(kind)} for "${context.moduleName}"`,
+      before: asJson(context.item),
+      after: asJson(updated),
+    });
+    return updated;
+  }
+
+  async deleteCatalogItem(id: string, kind: CatalogItemKind, actor?: string) {
+    const context = await this.findItem(id, kind);
+    if (!context)
+      throw new NotFoundException(`${this.itemLabel(kind)} not found`);
+    const deleted =
+      kind === 'story'
+        ? await this.prisma.story.delete({ where: { id } })
+        : await this.prisma.criterion.delete({ where: { id } });
+    await this.syncItemMirror(context.moduleId);
+    await this.activity.log({
+      repoId: context.repoId,
+      actor,
+      action: kind === 'story' ? 'story.deleted' : 'criterion.deleted',
+      entityType: kind,
+      entityId: id,
+      summary: `Removed ${this.itemLabel(kind)} from "${context.moduleName}"`,
+      before: asJson(context.item),
+    });
+    return deleted;
   }
 
   /** Indexed snapshots for a module, oldest first (P8). */
@@ -286,6 +428,107 @@ export class CatalogService {
 
   listActivity(repoId: string, limit?: number) {
     return this.activity.list(repoId, limit);
+  }
+
+  private itemLabel(kind: CatalogItemKind) {
+    return kind === 'story' ? 'user story' : 'acceptance criterion';
+  }
+
+  private async nextPosition(kind: CatalogItemKind, moduleId: string) {
+    return kind === 'story'
+      ? this.prisma.story.count({ where: { moduleId } })
+      : this.prisma.criterion.count({ where: { moduleId } });
+  }
+
+  /**
+   * Legacy PATCH clients replace the whole list. Treat that as a human edit:
+   * the rows become canonical and the arrays remain their mirror (P17).
+   */
+  private async replaceAllItems(
+    kind: CatalogItemKind,
+    moduleId: string,
+    texts: readonly string[],
+    actor?: string,
+  ): Promise<string[]> {
+    const normalized = mergeCatalogTexts([], texts);
+    await this.prisma.$transaction(async (tx) => {
+      if (kind === 'story') {
+        await tx.story.deleteMany({ where: { moduleId } });
+        for (const [position, text] of normalized.entries()) {
+          await tx.story.create({
+            data: { moduleId, text, position, source: 'manual', actor },
+          });
+        }
+      } else {
+        await tx.criterion.deleteMany({ where: { moduleId } });
+        for (const [position, text] of normalized.entries()) {
+          await tx.criterion.create({
+            data: { moduleId, text, position, source: 'manual', actor },
+          });
+        }
+      }
+    });
+    return normalized;
+  }
+
+  private async findItem(id: string, kind: CatalogItemKind) {
+    if (kind === 'story') {
+      const item = await this.prisma.story.findUnique({
+        where: { id },
+        include: { module: { select: { repoId: true, name: true } } },
+      });
+      return item
+        ? {
+            moduleId: item.moduleId,
+            repoId: item.module.repoId,
+            moduleName: item.module.name,
+            item,
+          }
+        : null;
+    }
+    const item = await this.prisma.criterion.findUnique({
+      where: { id },
+      include: { module: { select: { repoId: true, name: true } } },
+    });
+    return item
+      ? {
+          moduleId: item.moduleId,
+          repoId: item.module.repoId,
+          moduleName: item.module.name,
+          item,
+        }
+      : null;
+  }
+
+  /** Keep the legacy arrays in step with the editable rows for prompts/exports. */
+  private async syncItemMirror(moduleId: string) {
+    const module = await this.prisma.module.findUnique({
+      where: { id: moduleId },
+      select: {
+        stories: {
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          select: { text: true },
+        },
+        criteria: {
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          select: { text: true },
+        },
+      },
+    });
+    if (!module) return;
+    await this.prisma.module.update({
+      where: { id: moduleId },
+      data: {
+        userStories: mergeCatalogTexts(
+          [],
+          module.stories.map((row) => row.text),
+        ),
+        acceptanceCriteria: mergeCatalogTexts(
+          [],
+          module.criteria.map((row) => row.text),
+        ),
+      },
+    });
   }
 
   /** Keep the JSON snapshot in step with the first-class entities. */

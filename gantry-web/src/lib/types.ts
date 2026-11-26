@@ -343,6 +343,18 @@ export type Screen = {
   createdAt: string;
 };
 
+/** Editable first-class row behind the module story/criteria editor (P17). */
+export type CatalogItem = {
+  id: string;
+  moduleId: string;
+  text: string;
+  source: string;
+  position: number;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Module = {
   id: string;
   repoId: string;
@@ -359,6 +371,8 @@ export type Module = {
   isDeleted: boolean;
   userStories: string[];
   acceptanceCriteria: string[];
+  stories?: CatalogItem[];
+  criteria?: CatalogItem[];
   screens?: Screen[];
   testCases?: TestCase[];
   createdAt: string;
@@ -447,8 +461,12 @@ export type Run = {
   baseSha: string | null;
   plan: Plan | null;
   planFeedback: string | null;
+  planEditedBy: string | null;
+  planEditedAt: string | null;
   checkerVerdict: CheckerVerdict | null;
   diff: string | null;
+  diffEditedBy: string | null;
+  diffEditedAt: string | null;
   verifyPassed: boolean | null;
   verifyOutput: string | null;
   attempt: number;
