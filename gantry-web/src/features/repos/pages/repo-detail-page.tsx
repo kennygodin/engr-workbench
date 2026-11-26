@@ -43,7 +43,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { AutonomyPanel } from "@/features/autonomy/components/autonomy-panel";
 import { AlertsPanel } from "@/features/alerts/components/alerts-panel";
-import { ACTORS, useActor } from "@/features/identity/actor";
+import { useActor } from "@/features/identity/actor";
+import { useAuthConfig } from "@/features/identity/api";
 import { useModules } from "@/features/modules/api";
 import { AuditPage } from "@/features/audit/pages/audit-page";
 import {
@@ -354,17 +355,17 @@ function DeployPanel({ repo }: { repo: Repo }) {
   const deployments = useDeployments(repo.id);
   const rollback = useRollbackRepo(repo.id);
   const gate = useSecurityGate(repo.id);
-  const { actor } = useActor();
-  const [approver, setApprover] = useState(actor);
+  const { actor, role } = useActor();
+  const demoMode = useAuthConfig().data?.demoMode ?? false;
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const status = repo.lastDeployStatus;
-  const needsReason = override && reason.trim().length < 3;
+  const needsReason = demoMode && override && reason.trim().length < 3;
 
   const rollbackInput = () => ({
     actor,
-    approvedBy: approver,
-    override,
+    approvedBy: actor,
+    override: demoMode && override,
     reason: reason.trim() || undefined,
   });
 
@@ -451,28 +452,21 @@ function DeployPanel({ repo }: { repo: Repo }) {
             </code>
           </div>
           <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <span>Approving as</span>
-            <select
-              aria-label="Rollback approver"
-              className="border-border bg-background rounded px-1.5 py-1 text-xs"
-              value={approver}
-              onChange={(event) => setApprover(event.target.value)}
-            >
-              {ACTORS.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name} ({item.role})
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={override}
-                onChange={(event) => setOverride(event.target.checked)}
-              />
-              Override four-eyes
-            </label>
-            {override && (
+            <span>
+              Approving as <strong className="text-foreground">{actor}</strong>{" "}
+              ({role})
+            </span>
+            {demoMode && (
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={override}
+                  onChange={(event) => setOverride(event.target.checked)}
+                />
+                Override four-eyes
+              </label>
+            )}
+            {demoMode && override && (
               <Input
                 aria-label="Override reason"
                 className="h-7 w-52"

@@ -29,6 +29,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useActor } from "@/features/identity/actor";
+import { useAuthConfig } from "@/features/identity/api";
 import { useMergeRun, useRollout } from "@/features/rollout/api";
 import { useNow } from "@/hooks/use-now";
 import { duration, firstLine, usd } from "@/lib/format";
@@ -327,13 +328,14 @@ function ActionBar({ run }: { run: Run }) {
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const { actor, role } = useActor();
+  const demoMode = useAuthConfig().data?.demoMode ?? false;
   const rollout = useRollout(run.repoId);
   const merge = useMergeRun();
   const onError = (error: Error) => toast.error(error.message);
-  const needsReason = override && reason.trim().length < 3;
+  const needsReason = demoMode && override && reason.trim().length < 3;
   const approval = () => ({
     approvedBy: actor,
-    override,
+    override: demoMode && override,
     reason: reason.trim() || undefined,
   });
   const identity = (
@@ -345,15 +347,17 @@ function ActionBar({ run }: { run: Run }) {
       {run.requestedBy && (
         <Badge variant="outline">Requested by {run.requestedBy}</Badge>
       )}
-      <label className="flex items-center gap-1">
-        <input
-          type="checkbox"
-          checked={override}
-          onChange={(event) => setOverride(event.target.checked)}
-        />
-        Override four-eyes
-      </label>
-      {override && (
+      {demoMode && (
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={override}
+            onChange={(event) => setOverride(event.target.checked)}
+          />
+          Override four-eyes
+        </label>
+      )}
+      {demoMode && override && (
         <Input
           aria-label="Override reason"
           className="h-7 w-52"

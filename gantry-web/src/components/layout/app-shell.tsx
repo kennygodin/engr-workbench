@@ -5,10 +5,11 @@ import {
   RiMoonLine,
   RiPulseLine,
   RiSunLine,
+  RiUserLine,
 } from "@remixicon/react";
 import { Link, NavLink, Outlet } from "react-router";
 import { Button } from "@/components/ui/button";
-import { ACTORS, useActor } from "@/features/identity/actor";
+import { useSessionContext } from "@/features/identity/session";
 import { useRuns } from "@/features/runs/api";
 import { isActive, isWaiting } from "@/lib/run-status";
 import { cn } from "@/lib/utils";
@@ -66,7 +67,7 @@ export function AppShell() {
   const waiting = runs.data?.filter((run) => isWaiting(run.status)).length ?? 0;
   const running = runs.data?.filter((run) => isActive(run.status)).length ?? 0;
   const { mode, toggle } = useThemeMode();
-  const { actor, setActor } = useActor();
+  const { user, logout } = useSessionContext();
 
   return (
     <div className="bg-background grid h-svh grid-cols-[220px_1fr]">
@@ -97,6 +98,9 @@ export function AppShell() {
             label="Approvals"
             count={waiting}
           />
+          {user?.role === "admin" && (
+            <NavItem to="/users" icon={RiUserLine} label="Users" />
+          )}
         </nav>
         <div className="text-muted-foreground mt-auto border-t p-3 text-[11px]">
           Agents: Claude · maker/checker on
@@ -117,21 +121,16 @@ export function AppShell() {
               {running} running
             </Link>
           )}
-          <label className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            Acting as
-            <select
-              aria-label="Acting as"
-              className="border-border bg-background rounded px-1.5 py-1 text-xs"
-              value={actor}
-              onChange={(event) => setActor(event.target.value)}
-            >
-              {ACTORS.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name} ({item.role})
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+            Signed in as{" "}
+            <strong className="text-foreground">{user?.name}</strong>
+            <span className="border-border rounded border px-1.5 py-0.5 text-[10px]">
+              {user?.role}
+            </span>
+          </span>
+          <Button variant="ghost" size="sm" onClick={logout}>
+            Sign out
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"

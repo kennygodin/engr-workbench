@@ -9,11 +9,19 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P20 — Gantry CI + integration tests.** P18 is implemented in
-`gantry/api-registry` from `origin/main` at `9247c43` (the P17 merge; see §8); committed,
-pushed and opened as PR #12 after approval. Every remaining gap is numbered **P11–P20 in §9**;
-do not invent new
-P numbers, add them to §9 instead. P19 (full login) is optional for the demo.
+**Next task: P20 — Gantry CI + integration tests.** P19 is implemented in
+`gantry/full-login` from `origin/main` at `50f922f` (merged P18/PR #12; see §8); committed
+and pushed, then opened as PR #13 after approval. Every remaining gap is numbered **P11–P20 in §9**; do not invent new
+P numbers, add them to §9 instead. P19 (full login) is now done: password login, DB sessions
+and server-enforced roles.
+
+**P19 — password login + server-side auth: done in `gantry/full-login`** (see §8). The header
+actor switcher is gone: `/login` sets an httpOnly DB-backed session cookie, `/auth/me` and
+`/auth/logout` manage it, and an admin-only `/users` page manages accounts. A global guard
+requires a session, rewrites `actor`/`requestedBy`/`approvedBy` from the session identity,
+enforces maker/checker/admin route rules, and allows the audited four-eyes override only with
+`AUTH_DEMO_MODE=true`. Bootstrap accounts come from `AUTH_BOOTSTRAP_USERS`; no secrets are in
+the repo. Committed and pushed, then opened as PR #13 after approval.
 
 **P18 — third-party API registry: implemented in `gantry/api-registry`** (see §8). Endpoints
 are classified internal vs consumed third-party and link to repo-scoped provider rows carrying
@@ -143,7 +151,7 @@ A working governed AI engineering workbench — not a mockup.
 | Guardrails: no default-branch writes, worktrees, budget/turn caps          | Done   | `workspaces.service.ts`, prompts                    |
 | Dashboard: overview, repos, modules, runs                                  | Done   | `gantry-web/src/features/`                          |
 
-Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. 67 unit tests; **no CI**
+Size: ~2,700 LOC API, ~4,000 LOC web. Both apps typecheck clean. 151 unit tests; **no CI**
 (P20).
 Stack: NestJS 11, Prisma/Postgres, Redis/BullMQ, React 19, Vite, TanStack Query.
 
@@ -160,7 +168,7 @@ Legend: Done / Partial / Missing.
 | 3   | Auto resolving      | Partial    | Maker retry (max 3) plus bounded, opt-in autonomous fixes with cost/turn caps (P15); still human-approved before PR                                                     |
 | 4   | Auto deployment     | Partial    | Post-PR deploy (P8), four-eyes rollback (P10) and auto rollout after a recorded green merge (P13); no merge webhook/polling, so a person still records the merge |
 | 5   | AI maker/checker    | Done       | Real separation                                                                                                                  |
-| 6   | Human maker/checker | Partial    | Roles + four-eyes with audited override (P10), separate plan/change stamps; still auth-lite, no login (P19)                      |
+| 6   | Human maker/checker | Done       | Password login + DB sessions (P19) back the maker/checker/admin roles, four-eyes and audited demo-only override (P10)            |
 | 7   | Notifications       | Done       | In-app SSE + Slack webhook on status changes and alert rules (P11)                                                               |
 | 8   | Alerts              | Done (P11) | Rules, in-app inbox and deduped Slack routing for run/verify/health/critical findings                                            |
 | 9   | Security            | Partial    | Guardrails, static scan (P7), product deploy gate (P11) and runtime/WAF-style URL checks (P12); no Gantry CI gate (P20)          |
@@ -181,7 +189,7 @@ Legend: Done / Partial / Missing.
 | 9   | Test run update                      | Done                        | Verify step                                                                                                       |
 | 10  | Deployment                           | Partial                     | Post-PR deploy + manual tab (P8), four-eyes history/rollback (P10), auto rollout after recorded green merge (P13); no merge webhook                  |
 | 11  | Live                                 | Partial                     | Preview per change run, opt-in rollout environment/health gate (P13) and opt-in full-suite scheduling with baseline diff (P14); no continuous monitor loop |
-| 12  | Maker/checker                        | Done (AI) / Partial (human) | Human login (P19)                                                                                                 |
+| 12  | Maker/checker                        | Done                        | AI separation plus signed-in human maker/checker/admin with server-enforced permissions (P19)                    |
 | 13  | Security                             | Partial                     | Static scan + assist (P7), deploy gate (P11) and runtime URL checks + assist (P12); Gantry CI still missing (P20) |
 
 ### Backend — new systems / features / projects
@@ -215,9 +223,9 @@ manual Deploy tab with status/output (P8), and a 22-row audit scorecard with per
 (P9), alert rules/inbox and gate status (P11), and a runtime-checks panel with Assist reuse
 (P12), a Rollout tab with the policy, blockers and deployment history plus a "Record merge
 & roll out" action on green runs (P13), and a Tests tab with schedule config, run history,
-baseline acceptance and per-run diff (P14). Missing: Gantry CI gating (P20), full login (P19).
-Rollout/rollback with four-eyes is done (P10); the identity switcher in the header lets one
-person exercise both roles. Every open item is numbered P11–P20 in §9.
+baseline acceptance and per-run diff (P14). Missing: Gantry CI gating (P20). Password login
+replaced the header actor switcher (P19): approvals and rollout/rollback use the signed-in
+identity, with an admin-only Accounts page. Every open item is numbered P11–P20 in §9.
 
 ## 4. Structural blockers
 
@@ -232,11 +240,12 @@ person exercise both roles. Every open item is numbered P11–P20 in §9.
    entity APIs are the edit path. `Module.features` / `Module.endpoints` JSON columns remain
    as denormalised snapshots for agent prompts and `ModuleVersion` history. Still blobs:
    `Module.userStories` / `acceptanceCriteria` string arrays.
-3. ✅ **Identity + activity log — done (P5/P10).** `User` + `Run.approvedBy` from P2, plus
+3. ✅ **Identity + activity log — done (P5/P10/P19).** `User` + `Run.approvedBy` from P2, plus
    `ActivityLog(actor, action, entityType, entityId, summary, before, after, at)` covering
-   catalog edits, test results, approvals and overrides. Four-eyes is now enforced with an
-   audited override (P10); still auth-lite: no login, so the actor comes from the header
-   switcher / caller and defaults to `user`.
+   catalog edits, test results, approvals and overrides. Four-eyes is enforced with an audited
+   override (P10); P19 adds password login, DB sessions and server-side role enforcement, so
+   the actor comes from the signed-in session rather than a header switcher. Auto-enrolled
+   legacy names have no password and can only resolve to the maker role.
 
 ## 5. Demo plan (highest value first)
 
@@ -459,13 +468,47 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 - Docker was not running on 2026-11-25; start it and run `bun run infra:up`.
 - Nothing was under git until 2026-11-25; now initialised and pushed.
 - No seed data: pre-index a real repo the night before; keep the DB volume; record a backup video.
-- Thirty-one unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff, P9
-  audit rules, P10 approval/rollback policies) — no pipeline/API integration tests yet (P20),
-  so "auto testing" still means the product's per-change verify step, not Gantry's CI.
+- 151 unit tests in Gantry itself (P5 slugs, P7 security rules, P8 version diff, P9 audit
+  rules, P10 approval/rollback policies, P18 registry and P19 auth policies) — no pipeline/API
+  integration tests yet (P20), so "auto testing" still means the product's per-change verify
+  step, not Gantry's CI.
 - Claude Pro quota is low and reserved for the user's own work — the demo must run on the
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P19 complete — password login + server-side auth)
+
+- Branch `gantry/full-login` from `origin/main` at `50f922f` (merged P18/PR #12); local
+  `main` was not touched and no AI attribution was added; PR #13 was opened after approval.
+- Migration `20261126210000_add_auth_sessions`: `User.passwordHash` plus a `sessions` table
+  storing only a SHA-256 token hash, user FK and expiry. Applied to the dev DB; Prisma client
+  regenerated. Legacy auth-lite rows have no password and cannot sign in.
+- Pure policy + 17 tests in `modules/auth/auth-policy.test.ts`: public routes, role gates
+  (checker read-only except approvals; admin-only rollback/rollout/merge/user management),
+  demo-only override, session-owned field rewriting, cookie parsing and bootstrap validation.
+  Another 4 tests in `password.test.ts` cover scrypt hashing/verification and token hashing.
+  The guard only injects `actor` into DTOs that declare it (ValidationPipe rejects unknown
+  fields), while overwriting caller-supplied actors everywhere.
+- API: `AuthModule` with `POST /auth/login` (httpOnly `gantry_session` cookie), `POST /auth/logout`,
+  `GET /auth/me`, public `GET /auth/config` and admin-only `GET/POST /auth/users`. A global
+  `SessionGuard` requires a session for every other route, stamps actor/approver fields from
+  the session before validation, and rejects non-demo overrides. Unknown names resolved by
+  `IdentityService` can no longer become checker/admin.
+- Config: `AUTH_BOOTSTRAP_USERS` seeds maker/checker/admin accounts from the environment;
+  `AUTH_DEMO_MODE=false` by default keeps the audited override off. No credentials are in the repo.
+- Web: `/login`, session provider and protected routes replace the header actor switcher; the
+  shell shows the signed-in user and Sign out; approvals, rollback and rollout use that identity;
+  an admin-only `/users` page manages accounts. `api-client.ts` now sends cookies.
+- Live smoke on :4101 with synthetic users: unauthenticated reads 401, bad login 401, checker
+  writes 403, maker rollback 403, maker user listing 403 after a fix found by the smoke, admin
+  user CRUD 200/201, override blocked with demo mode off, and a spoofed `requestedBy: "admin"`
+  stored as the signed-in maker. With demo mode on, the override passed the guard. A follow-up
+  smoke confirmed `PATCH /repos/:id/tests/schedule` (DTO without `actor`) returns 200 instead of
+  400, and a catalog PATCH with injected `actor` reaches the handler. All synthetic users and the
+  smoke run were deleted.
+- API `bun run check` passed 151 tests; web typecheck/format are clean. Committed and pushed,
+  then opened as PR #13 after approval.
 
 ### 2026-11-26 (P18 complete — third-party API registry)
 
@@ -1013,13 +1056,12 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; opened as PR #10 after approval.                                    | new #1/#3/#7                                                          |
 | **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; opened as PR #12 after approval.                                                                                                   | new #6                                                                |
-| **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
+| **P19 (done)** | Full login / server-side auth                               | Delivered in `gantry/full-login`: password accounts seeded from `AUTH_BOOTSTRAP_USERS` or created by an admin, httpOnly DB-backed sessions, `/login`/`/me`/`/logout`, a global guard that rewrites actor/approver fields and enforces maker/checker/admin routes, and a demo-only audited override. Committed and pushed; opened as PR #13 after approval. | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P20 → P19 (login last, optional for the demo). P12–P18 are shipped; the
-demo can use the security pages, rollout policy, scheduled test baseline, bounded autonomous
-fixes, first-class requirements/documents, structured editing and the third-party API registry
-now.
+**Rough priority:** P20 is next. P12–P19 are shipped; the demo can use signed-in human roles,
+the security pages, rollout policy, scheduled test baseline, bounded autonomous fixes,
+first-class requirements/documents, structured editing and the third-party API registry now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and

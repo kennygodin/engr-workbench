@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_PIPE } from '@nestjs/core';
+import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { RootConfigModule } from './config';
 import { LoggerModule } from './infrastructure/logger/logger.module';
@@ -7,6 +7,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
 import { EventsModule } from './modules/events';
+import { AuthModule, SessionGuard } from './modules/auth';
 import { AlertsModule } from './modules/alerts';
 import { GithubModule } from './modules/github';
 import { HealthModule } from './modules/health/health.module';
@@ -33,6 +34,7 @@ import { ApiRegistryModule } from './modules/api-registry';
     RedisModule,
     QueueModule,
     EventsModule,
+    AuthModule,
     HealthModule,
 
     // Feature modules
@@ -52,6 +54,7 @@ import { ApiRegistryModule } from './modules/api-registry';
     ApiRegistryModule,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: SessionGuard },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({

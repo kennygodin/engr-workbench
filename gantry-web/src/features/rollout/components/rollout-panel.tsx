@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ACTORS, useActor } from "@/features/identity/actor";
+import { useActor } from "@/features/identity/actor";
 import { useDeployments } from "@/features/repos/api";
 import { timeAgo } from "@/lib/format";
 import type { Repo } from "@/lib/types";
@@ -31,8 +31,6 @@ import {
   useUpdateRolloutPolicy,
   type RolloutPolicyInput,
 } from "../api";
-
-const APPROVERS = ACTORS.filter((actor) => actor.role !== "maker");
 
 function draftFrom(repo: Repo): RolloutPolicyInput {
   return {
@@ -51,7 +49,7 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
   const save = useUpdateRolloutPolicy(repo.id);
   const check = useCheckHealth(repo.id);
   const deployments = useDeployments(repo.id);
-  const { actor } = useActor();
+  const { actor, role } = useActor();
   const [draft, setDraft] = useState<RolloutPolicyInput>(() => draftFrom(repo));
 
   if (status.isPending) return <LoadingBlock rows={4} />;
@@ -61,7 +59,7 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate(
-      { ...draft, actor, approvedBy: draft.approvedBy || null },
+      { ...draft, actor, approvedBy: role === "maker" ? null : actor },
       {
         onSuccess: () => toast.success("Rollout policy saved"),
         onError: (error) => toast.error(error.message),
@@ -145,21 +143,13 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="rollout-approver">Recorded approver</Label>
-              <select
+              <Input
                 id="rollout-approver"
-                className="border-border bg-background h-8 border px-2 text-xs"
-                value={draft.approvedBy ?? ""}
-                onChange={(event) =>
-                  setDraft({ ...draft, approvedBy: event.target.value })
+                readOnly
+                value={
+                  role === "maker" ? "Requires a checker/admin account" : actor
                 }
-              >
-                <option value="">none</option>
-                {APPROVERS.map((option) => (
-                  <option key={option.name} value={option.name}>
-                    {option.name} ({option.role})
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div className="flex flex-col justify-center gap-2 text-xs">
               <label className="flex items-center gap-2">

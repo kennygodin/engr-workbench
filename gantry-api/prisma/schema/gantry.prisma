@@ -695,16 +695,33 @@ model Run {
   @@map("runs")
 }
 
-/// A user identity (auth-lite; see docs/MEMORY.md §5 P2).
+/// A signed-in user (P19). Auto-enrolled names from the auth-lite era have no
+/// password and cannot sign in; real accounts are bootstrapped or created by an admin.
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  role      String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  role         String
+  passwordHash String?   @map("password_hash")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  runs Run[]
+  runs     Run[]
+  sessions Session[]
 
   @@map("users")
+}
+
+/// Server-side login session. Only the SHA-256 hash of the cookie token is stored.
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 model RunStep {
