@@ -11,7 +11,7 @@ must move to free models.
 
 **Next task: P20 — Gantry CI + integration tests.** P19 is implemented in
 `gantry/full-login` from `origin/main` at `50f922f` (merged P18/PR #12; see §8); committed
-and pushed with no PR. Every remaining gap is numbered **P11–P20 in §9**; do not invent new
+and pushed, then opened as PR #13 after approval. Every remaining gap is numbered **P11–P20 in §9**; do not invent new
 P numbers, add them to §9 instead. P19 (full login) is now done: password login, DB sessions
 and server-enforced roles.
 
@@ -21,7 +21,7 @@ actor switcher is gone: `/login` sets an httpOnly DB-backed session cookie, `/au
 requires a session, rewrites `actor`/`requestedBy`/`approvedBy` from the session identity,
 enforces maker/checker/admin route rules, and allows the audited four-eyes override only with
 `AUTH_DEMO_MODE=true`. Bootstrap accounts come from `AUTH_BOOTSTRAP_USERS`; no secrets are in
-the repo. Committed and pushed; no PR was opened.
+the repo. Committed and pushed, then opened as PR #13 after approval.
 
 **P18 — third-party API registry: implemented in `gantry/api-registry`** (see §8). Endpoints
 are classified internal vs consumed third-party and link to repo-scoped provider rows carrying
@@ -480,7 +480,7 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ### 2026-11-26 (P19 complete — password login + server-side auth)
 
 - Branch `gantry/full-login` from `origin/main` at `50f922f` (merged P18/PR #12); local
-  `main` was not touched, no AI attribution, and no PR was opened (commit + push only).
+  `main` was not touched and no AI attribution was added; PR #13 was opened after approval.
 - Migration `20261126210000_add_auth_sessions`: `User.passwordHash` plus a `sessions` table
   storing only a SHA-256 token hash, user FK and expiry. Applied to the dev DB; Prisma client
   regenerated. Legacy auth-lite rows have no password and cannot sign in.
@@ -507,8 +507,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   smoke confirmed `PATCH /repos/:id/tests/schedule` (DTO without `actor`) returns 200 instead of
   400, and a catalog PATCH with injected `actor` reaches the handler. All synthetic users and the
   smoke run were deleted.
-- API `bun run check` passed 151 tests; web typecheck/format are clean. Committed and pushed;
-  no PR was opened.
+- API `bun run check` passed 151 tests; web typecheck/format are clean. Committed and pushed,
+  then opened as PR #13 after approval.
 
 ### 2026-11-26 (P18 complete — third-party API registry)
 
@@ -1056,7 +1056,7 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; opened as PR #10 after approval.                                    | new #1/#3/#7                                                          |
 | **P17 (done)** | Structured editing (stories, criteria, function, plan/diff) | Delivered in `gantry/structured-editing`: first-class `Story`/`Criterion` rows with CRUD/activity and a synchronized legacy array mirror, a structured function-update run path, and audited in-place plan/diff edits gated to the matching approval state. Committed and pushed; opened as PR #11 after approval.                                                                                                                | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18 (done)** | Third-party API registry                                    | Delivered in `gantry/api-registry`: endpoints classified internal vs consumed third-party and linked to repo-scoped providers with auth/owner/docs/notes, deterministic suggestions applied only by a person, audited CRUD, export output, and registry fields preserved across re-index. Committed and pushed; opened as PR #12 after approval.                                                                                                   | new #6                                                                |
-| **P19 (done)** | Full login / server-side auth                               | Delivered in `gantry/full-login`: password accounts seeded from `AUTH_BOOTSTRAP_USERS` or created by an admin, httpOnly DB-backed sessions, `/login`/`/me`/`/logout`, a global guard that rewrites actor/approver fields and enforces maker/checker/admin routes, and a demo-only audited override. Committed and pushed; no PR. | update #6/#12, Frontend "full login", §4.3                            |
+| **P19 (done)** | Full login / server-side auth                               | Delivered in `gantry/full-login`: password accounts seeded from `AUTH_BOOTSTRAP_USERS` or created by an admin, httpOnly DB-backed sessions, `/login`/`/me`/`/logout`, a global guard that rewrites actor/approver fields and enforces maker/checker/admin routes, and a demo-only audited override. Committed and pushed; opened as PR #13 after approval. | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
 **Rough priority:** P20 is next. P12–P19 are shipped; the demo can use signed-in human roles,
