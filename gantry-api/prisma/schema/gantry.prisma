@@ -35,6 +35,26 @@ enum TestRunTrigger {
   @@map("test_run_trigger")
 }
 
+/// Lifecycle of a signal-derived recommendation (P15).
+enum RecommendationStatus {
+  open
+  accepted
+  dismissed
+
+  @@map("recommendation_status")
+}
+
+/// Bounded autonomous fix attached to an ordinary change run (P15).
+enum AutoFixStatus {
+  pending
+  running
+  awaiting_approval
+  completed
+  failed
+
+  @@map("auto_fix_status")
+}
+
 enum RunKind {
   index
   change
@@ -144,6 +164,8 @@ model Repo {
   testScheduleIntervalMinutes Int      @default(1440) @map("test_schedule_interval_minutes")
   lastTestAt                 DateTime? @map("last_test_at") @db.Timestamptz(3)
   lastTestStatus             String?   @map("last_test_status")
+  /// Bounded autonomous fixes are opt-in per repo and still need human approval (P15).
+  autoFixEnabled Boolean @default(true) @map("auto_fix_enabled")
   /// Preview environment: run this command in a change worktree with $PORT set.
   previewCommand String? @map("preview_command")
   previewPort    Int?    @map("preview_port")
@@ -163,6 +185,8 @@ model Repo {
   alerts       Alert[]
   testSuiteRuns TestSuiteRun[]
   testBaseline TestBaseline?
+  recommendations Recommendation[]
+  autoFixRuns   AutoFixRun[]
 
   @@map("repos")
 }
@@ -364,6 +388,69 @@ model TestBaseline {
   @@map("test_baselines")
 }
 
+/// A deterministic, deduplicated improvement suggestion from repo signals (P15).
+model Recommendation {
+  id          String              @id @default(uuid()) @db.Uuid
+  repoId      String              @map("repo_id") @db.Uuid
+  source      String
+  kind        String
+  title       String
+  detail      String
+  severity    String
+  score       Int
+  autoFixable Boolean             @default(true) @map("auto_fixable")
+  entityType  String              @default("repo") @map("entity_type")
+  entityId    String?             @map("entity_id")
+  /// Stable identity for upserts: source:kind:entityType:entityId.
+  dedupeKey   String              @map("dedupe_key")
+  status      RecommendationStatus @default(open)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo       Repo        @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  autoFixRuns AutoFixRun[]
+
+  @@unique([repoId, dedupeKey])
+  @@index([repoId, status, createdAt])
+  @@map("recommendations")
+}
+
+/// One bounded autonomous fix attempt against an ordinary change run (P15).
+/// Automation prepares the fix; only a distinct human checker/admin may open a PR.
+model AutoFixRun {
+  id              String       @id @default(uuid()) @db.Uuid
+  repoId          String       @map("repo_id") @db.Uuid
+  recommendationId String      @map("recommendation_id") @db.Uuid
+  runId           String?      @map("run_id") @db.Uuid
+  status          AutoFixStatus @default(pending)
+  attempt         Int          @default(0)
+  maxAttempts     Int          @map("max_attempts")
+  turns           Int          @default(0)
+  maxTurns        Int          @map("max_turns")
+  costUsd         Decimal      @default(0) @map("cost_usd") @db.Decimal(10,4)
+  maxCostUsd      Decimal      @map("max_cost_usd") @db.Decimal(10,4)
+  elapsedMs       Int          @default(0) @map("elapsed_ms")
+  maxDurationMs   Int          @map("max_duration_ms")
+  branch          String?
+  baseSha         String?      @map("base_sha")
+  requestedBy     String?      @map("requested_by")
+  approvedBy      String?      @map("approved_by")
+  approvedAt      DateTime?    @map("approved_at") @db.Timestamptz(3)
+  checkerApproved Boolean      @default(false) @map("checker_approved")
+  verifyPassed    Boolean?     @map("verify_passed")
+  error           String?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  repo          Repo          @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  recommendation Recommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+  run           Run?          @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([repoId, createdAt])
+  @@index([recommendationId, createdAt])
+  @@map("auto_fix_runs")
+}
+
 /// Who changed what, when — the catalog activity log (P5).
 model ActivityLog {
   id         String   @id @default(uuid()) @db.Uuid
@@ -462,6 +549,7 @@ model Run {
   events RunEvent[]
   testResults TestResult[]
   approver User?     @relation(fields: [approvedBy], references: [id], onDelete: SetNull)
+  autoFixRuns AutoFixRun[]
 
   @@index([repoId, createdAt])
   @@map("runs")

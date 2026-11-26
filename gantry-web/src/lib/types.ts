@@ -170,6 +170,73 @@ export type TestSuiteOverview = {
   latestDiff: RegressionDiff;
 };
 
+export type Recommendation = {
+  id: string;
+  repoId: string;
+  source: string;
+  kind: string;
+  title: string;
+  detail: string;
+  severity: "info" | "warning" | "critical" | string;
+  score: number;
+  autoFixable: boolean;
+  entityType: string;
+  entityId: string | null;
+  dedupeKey: string;
+  status: "open" | "accepted" | "dismissed";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AutoFixRun = {
+  id: string;
+  repoId: string;
+  recommendationId: string;
+  runId: string | null;
+  status: "pending" | "running" | "awaiting_approval" | "completed" | "failed";
+  attempt: number;
+  maxAttempts: number;
+  turns: number;
+  maxTurns: number;
+  costUsd: string;
+  maxCostUsd: string;
+  elapsedMs: number;
+  maxDurationMs: number;
+  branch: string | null;
+  baseSha: string | null;
+  requestedBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  checkerApproved: boolean;
+  verifyPassed: boolean | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  recommendation: {
+    title: string;
+    source: string;
+    severity: string;
+  } | null;
+};
+
+export type AutoFixPolicy = {
+  enabled: boolean;
+  repoOptIn: boolean;
+  defaultBranch: string;
+  pipelineMaxAttempts: number;
+  maxAttempts: number;
+  maxTurns: number;
+  maxCostUsd: number;
+  timeoutMs: number;
+};
+
+export type AutonomyOverview = {
+  repoId: string;
+  policy: AutoFixPolicy;
+  recommendations: Recommendation[];
+  autoFixRuns: AutoFixRun[];
+};
+
 export type Feature = {
   id: string;
   moduleId: string;

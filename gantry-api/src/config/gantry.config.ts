@@ -47,5 +47,15 @@ export const gantryConfig = registerAs('gantry', () => {
     agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
     agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
     pipelineMaxAttempts: Number(process.env.PIPELINE_MAX_ATTEMPTS ?? 3),
+    /** P15: autonomous fix loop caps; the loop is always gated by human approval. */
+    autoFixEnabled: process.env.AUTO_FIX_ENABLED !== 'false',
+    autoFixMaxAttempts: Number(process.env.AUTO_FIX_MAX_ATTEMPTS ?? 2),
+    autoFixMaxTurns: Number(process.env.AUTO_FIX_MAX_TURNS ?? 12),
+    autoFixMaxCostUsd: Number(process.env.AUTO_FIX_MAX_COST_USD ?? 2),
+    autoFixTimeoutMs: Number(process.env.AUTO_FIX_TIMEOUT_MS ?? 20 * 60 * 1000),
+    /** 0 keeps recommendations on demand; otherwise refresh on a worker tick. */
+    recommendationRefreshMinutes: Number(
+      process.env.RECOMMENDATION_REFRESH_MINUTES ?? 0,
+    ),
   };
 });

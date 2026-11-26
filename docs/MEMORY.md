@@ -9,9 +9,14 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P15 — autonomous resolution.** Start here. Every remaining gap is
-numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19 (full
-login) is optional for the demo; all other P items are still open.
+**Next task: P16 — requirements + documentation generation.** Start here. Every remaining
+gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19
+(full login) is optional for the demo; all other P items are still open.
+
+**P15 — autonomous resolution: done in `gantry/autonomous-resolution`** (see §8). Bounded
+auto-fix attempts on ordinary change runs, cost/turn/time caps, a recommendations engine from
+health/test/security/audit/alert signals, and a human-only PR gate. Committed and pushed; **no
+PR opened** — that needs explicit approval. No agent wrote to the default branch.
 
 **P14 — scheduled tests + regression baseline: done in `gantry/scheduled-tests`** (see §8).
 Per-repo opt-in full-suite runs on a worker tick; deterministic parsing of test counts,
@@ -135,7 +140,7 @@ Legend: Done / Partial / Missing.
 | --- | ------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Upload all repos    | Partial    | One-by-one + `gh repo list` bulk import (P2) and opt-in scheduled re-sync via `REPO_SYNC_INTERVAL_MINUTES` (P14); no GitHub webhooks |
 | 2   | Auto testing        | Partial    | Tests run during changes plus opt-in scheduled full-suite runs with an accepted baseline and per-run diff (P14)                   |
-| 3   | Auto resolving      | Partial    | Maker retry (max 3) on rejection/failing tests; no autonomous repo fix (P15)                                                     |
+| 3   | Auto resolving      | Partial    | Maker retry (max 3) plus bounded, opt-in autonomous fixes with cost/turn caps (P15); still human-approved before PR                                                     |
 | 4   | Auto deployment     | Partial    | Post-PR deploy (P8), four-eyes rollback (P10) and auto rollout after a recorded green merge (P13); no merge webhook/polling, so a person still records the merge |
 | 5   | AI maker/checker    | Done       | Real separation                                                                                                                  |
 | 6   | Human maker/checker | Partial    | Roles + four-eyes with audited override (P10), separate plan/change stamps; still auth-lite, no login (P19)                      |
@@ -149,7 +154,7 @@ Legend: Done / Partial / Missing.
 | #   | Item                                 | Status                      | Gap                                                                                                               |
 | --- | ------------------------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | 1   | Prompt for required update           | Done                        | Free-text change request per module                                                                               |
-| 2   | AI reviews system + proposes actions | Partial                     | Health notes only; no recommendations engine (P15)                                                                |
+| 2   | AI reviews system + proposes actions | Partial                     | Signal-derived recommendations from health/test/security/audit/checker/verify (P15); no AI-authored prose review                                                                |
 | 3   | AI performs + requests review        | Done                        | Maker → human approval                                                                                            |
 | 4   | Integrate + regression testing       | Partial                     | One command plus scheduled full-suite runs with a coverage/regression baseline and per-run diff (P14)              |
 | 5   | Human accept/reject/modify           | Partial                     | Approve/revise/cancel; no inline edit of plan/diff (P17)                                                          |
@@ -375,7 +380,7 @@ person exercise both roles. Every open item is numbered P11–P20 in §9.
   Deploy recorded SHA/output, rollback by checker succeeded, self-rollback 403,
   override rollback succeeded. All synthetic repos/runs/deployments/activity removed and
   repo config restored. `bun run check` (31 tests) and Web typecheck/format clean.
-- Next: P15 — autonomous resolution; P13 is complete, full login remains optional.
+- Next: P15 — autonomous resolution (done); P16 is the current item, full login remains optional.
 
 **Demo script:** connect repo → modules/stories/endpoints → run audit → 22-row scorecard →
 Assist on a weak row → plan → approve → maker/checker/tests → PR → Slack → approve/deploy →
@@ -444,6 +449,43 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P15 complete — autonomous resolution)
+
+- Branch `gantry/autonomous-resolution` from `origin/main` at `e700985` (merged P14/PR #8);
+  local `main` was not touched and no AI attribution was used in code or commits. Committed
+  and pushed; no PR opened without explicit approval.
+- Pure policy + 11 tests in `modules/autonomy/autonomy-policy.ts`: `buildRecommendations`
+  dedupes by source/kind/entity and ranks by score/severity; `evaluateAutoFixBudget` refuses
+  disabled repos, missing/default-branch worktrees and attempt/turn/cost/time overruns;
+  `evaluateAutoFixPrGate` requires both human stamps, a checker-approved diff, green verify
+  and a distinct checker/admin with **no** override. Pure signal layer + 6 tests in
+  `autonomy-signals.ts` turns health/test/baseline/security/audit/alert/failed-run snapshots
+  into signals; derived alerts are informational, never auto-fixed directly.
+- Migration `20261126173000_add_autonomous_resolution`: `RecommendationStatus` /
+  `AutoFixStatus`, `Repo.autoFixEnabled`, `Recommendation` (unique `repoId`+`dedupeKey`) and
+  `AutoFixRun` (caps, telemetry, approval stamps) linked to an ordinary `Run`. Applied to the
+  dev DB; Prisma client regenerated. Config: `AUTO_FIX_ENABLED`, `AUTO_FIX_MAX_ATTEMPTS=2`,
+  `AUTO_FIX_MAX_TURNS=12`, `AUTO_FIX_MAX_COST_USD=2`, `AUTO_FIX_TIMEOUT_MS`,
+  `RECOMMENDATION_REFRESH_MINUTES=0` (on demand by default).
+- API: `AutonomyService`/controller/module with `GET/PATCH /repos/:repoId/autonomy`,
+  `POST …/autonomy/refresh` and `POST …/autonomy/recommendations/:id/{accept,dismiss,fix}`;
+  deterministic upserts preserve dismissals. A worker-only scheduler handles opt-in periodic
+  refresh. Starting a fix creates a normal change run with a linked `AutoFixRun`, then follows
+  the unchanged plan → human approve → maker/checker → verify → human approve → PR path.
+- Pipeline: extra maker attempts only for `AutoFixRun`-linked runs (`pipelineMaxAttempts +
+  maxAttempts`), with the budget checked before every extension; turn/cost telemetry persisted
+  on the fix and checker usage returned from `check()`. `RunsService.approveChange` applies the
+  PR gate, disallows overrides for auto-fix runs and stamps `approvedBy`/`approvedAt` on the
+  fix; `PipelineService.openPr` marks it completed. PRs are still opened only after human approval.
+- Web: Recommendations tab on repo detail with ranked backlog, per-repo opt-in, signal refresh,
+  accept/dismiss/auto-fix actions and fix-history table with budget usage and approver.
+- Live smoke on :4101 + dev DB: a synthetic repo with down health and a failed/regressed suite
+  produced 3 ranked recommendations; fix created a change run; the gate returned 403 for a
+  default-branch run, a missing checker stamp, failed verify and an override attempt; checker
+  approval queued the PR and stamped the fix; disabling the repo blocked new fixes with 409.
+  All synthetic rows, the smoke script and the server were removed. API `bun run check` passed
+  92 tests (17 P15); web typecheck/format clean.
 
 ### 2026-11-26 (P14 complete — scheduled tests + regression baseline)
 
@@ -852,16 +894,16 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P12 (done)** | Runtime security checks                                     | Delivered in `gantry/runtime-security`: on-demand and worker-scheduled live URL checks with deterministic header/secret/debug/dependency rules, `kind: 'runtime'` reports reusing findings/Assist, a Security panel and run-config toggle, and a static-only product gate.                                                                                                                                                  | existing #9, update #13, Frontend "runtime security checks"           |
 | **P13 (done)** | Automated rollout policy                                    | Delivered in `gantry/rollout-policy`: per-repo auto-deploy after a recorded green PR merge with a chosen environment, optional pre-deploy health gate and a recorded checker/admin approver distinct from the maker; failed health checks can auto-rollback through P10's `Deployment` history. Merge detection remains manual; no webhook/polling.                                                                                      | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
 | **P14 (done)** | Scheduled tests + regression baseline                       | Delivered in `gantry/scheduled-tests`: per-repo opt-in full-suite runs on a worker tick, deterministic coverage/failure parsing, a stored baseline with per-run diff and alerts, a Tests tab, and opt-in scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                              | existing #1/#2, update #4, new #8–10                                  |
-| **P15**        | Autonomous resolution                                       | A bounded auto-fix loop beyond the current 3 maker retries, with cost/turn caps and human approval before PR; also a recommendations engine that proposes fixes from health/test signals. Never writes to the default branch.                                                                                                                                                                                               | existing #3, update #2                                                |
+| **P15 (done)** | Autonomous resolution                                       | Delivered in `gantry/autonomous-resolution`: signal-derived recommendations, opt-in bounded extra maker attempts with turn/cost/time caps and telemetry, and a human-only PR gate (distinct checker/admin, no override, no default branch). Committed and pushed; no PR opened yet.                                                                                                                                                                                               | existing #3, update #2                                                |
 | **P16**        | Requirements + documentation generation                     | First-class `Requirement`/`Document` entities with CRUD and generation via the change pipeline, linked to modules/stories; covers "set up new requirements", "detailed requirements" and "documentation generation".                                                                                                                                                                                                        | new #1/#3/#7                                                          |
 | **P17**        | Structured editing (stories, criteria, function, plan/diff) | Replace the `Module.userStories`/`acceptanceCriteria` JSON blobs with first-class rows and an editor; add a structured "update a function" path and inline editing of plan/diff before approval.                                                                                                                                                                                                                            | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18**        | Third-party API registry                                    | Classify endpoints internal vs consumed third-party; a registry of provider, auth, owner and docs, linked to modules.                                                                                                                                                                                                                                                                                                       | new #6                                                                |
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P15 → P16 → P17 → P18 → P20 → P19 (login last, optional for
-the demo). P12–P14 are shipped; the demo can use the security pages, rollout policy and
-scheduled test baseline now.
+**Rough priority:** P16 → P17 → P18 → P20 → P19 (login last, optional for
+the demo). P12–P15 are shipped; the demo can use the security pages, rollout policy,
+scheduled test baseline and bounded autonomous fixes now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and
