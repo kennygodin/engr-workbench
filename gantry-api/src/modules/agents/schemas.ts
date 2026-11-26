@@ -123,6 +123,48 @@ export const auditSchema = z.object({
   items: z.array(auditItemSchema).describe('One row per readiness check'),
 });
 
+/** Output of a read-only requirements/documentation generation run (P16). */
+export const requirementsGenerationSchema = z.object({
+  summary: z.string().describe('One-line summary of what was generated'),
+  requirements: z
+    .array(
+      z.object({
+        key: z
+          .string()
+          .describe('Short stable key such as REQ-001; empty to assign one'),
+        title: z.string().describe('Concise requirement title'),
+        body: z
+          .string()
+          .describe(
+            'Detailed requirement: behaviour, constraints and rationale',
+          ),
+        story: z
+          .string()
+          .describe(
+            'Exact indexed user story this elaborates, or empty string',
+          ),
+        acceptanceCriteria: z
+          .array(z.string())
+          .describe('Specific, checkable statements'),
+      }),
+    )
+    .describe('Detailed requirements; empty for a documentation-only run'),
+  documents: z
+    .array(
+      z.object({
+        kind: z
+          .string()
+          .describe('One of requirements, architecture, user_guide or api'),
+        title: z.string(),
+        content: z.string().describe('Full markdown document'),
+      }),
+    )
+    .describe('Generated product documents'),
+});
+export type RequirementsGenerationOutput = z.infer<
+  typeof requirementsGenerationSchema
+>;
+
 /** JSON Schema for the agent's structured output. */
 export function toOutputSchema(schema: z.ZodType): Record<string, unknown> {
   const { $schema: _ignored, ...json } = z.toJSONSchema(schema) as Record<

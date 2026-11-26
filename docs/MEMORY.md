@@ -9,9 +9,14 @@
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime
 must move to free models.
 
-**Next task: P16 — requirements + documentation generation.** Start here. Every remaining
-gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9 instead. P19
-(full login) is optional for the demo; all other P items are still open.
+**Next task: P17 — structured editing (stories, criteria, function, plan/diff).** Start here.
+Every remaining gap is numbered **P11–P20 in §9**; do not invent new P numbers, add them to §9
+instead. P19 (full login) is optional for the demo; all other P items are still open.
+
+**P16 — requirements + documentation: done in `gantry/requirements-docs`** (see §8). First-class
+`Requirement`/`Document` rows with CRUD, exact user-story links, read-only generation runs on
+the existing pipeline and a Requirements tab. Committed and pushed on the feature branch; no PR
+opened without approval and no agent wrote to the default branch.
 
 **P15 — autonomous resolution: done in `gantry/autonomous-resolution`** (see §8). Bounded
 auto-fix attempts on ordinary change runs, cost/turn/time caps, a recommendations engine from
@@ -171,13 +176,13 @@ Legend: Done / Partial / Missing.
 
 | #    | Item                      | Status                                                                                 |
 | ---- | ------------------------- | -------------------------------------------------------------------------------------- |
-| 1    | Set up new requirements   | Missing (P16)                                                                          |
+| 1    | Set up new requirements   | Done (P16: first-class `Requirement` CRUD + generation)                                |
 | 2    | Repos (create/scaffold)   | Done (connect + `POST /repos/new`)                                                     |
-| 3    | Documentation generation  | Missing (P16)                                                                          |
+| 3    | Documentation generation  | Done (P16: `Document` CRUD + read-only generation runs)                                |
 | 4    | User stories              | Partial (index-generated; P17)                                                         |
 | 5    | Acceptance criteria       | Partial (plan-level only; P17)                                                         |
 | 6    | Third-party API registry  | Missing (endpoints not classified; P18)                                                |
-| 7    | Detailed requirements     | Missing (P16)                                                                          |
+| 7    | Detailed requirements     | Done (P16: body, story link, acceptance criteria, key/status/source)                   |
 | 8–10 | Build / test / integrate  | Partial (P17; scheduled tests + baseline diff done in P14)                              |
 | 11   | Preview + security checks | Partial (preview, static scan, runtime checks and product gate done; Gantry CI is P20) |
 | 12   | Deployment                | Partial (post-PR + manual + four-eyes rollback + recorded-merge auto rollout; no merge webhook) |
@@ -449,6 +454,39 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
   OpenCode free adapter. Pre-run the flow; free models can rate-limit.
 
 ## 8. Progress log
+
+### 2026-11-26 (P16 complete — requirements + documentation generation)
+
+- Branch `gantry/requirements-docs` from `origin/main` at `d1127ba`; local `main` was not
+  touched, no AI attribution in code or commits, and no PR was opened without approval.
+- Pure policy + 11 tests in `modules/requirements/requirements-policy.ts`: key normalisation
+  and collision-free allocation, exact/case-insensitive user-story linking (module snapshot
+  plus feature stories), generated-vs-human merge that preserves status/actor/criteria,
+  document-kind normalisation and a deterministic markdown fallback.
+- Migration `20261126190000_add_requirements_and_documents`: new `run_kind='generate'`,
+  `run_status='generating'`, `step_role='generate'`; `Requirement` (unique `repoId`+`key`,
+  module/story/criteria/status/source/generation-run links) and `Document` (kind/content,
+  requirement and generation-run links). Applied to the dev DB; Prisma client regenerated.
+- API: `RequirementsService`/controller/module with `GET/POST /repos/:repoId/requirements`,
+  `PATCH/DELETE /requirements/:id`, `GET/POST /repos/:repoId/documents`,
+  `PATCH/DELETE /documents/:id` and `POST /repos/:repoId/{requirements,documents}/generate`;
+  every write records an activity entry and generation requires an already-indexed repo.
+- Pipeline: new `PIPELINE_JOBS.GENERATE` on the existing queue, handled by
+  `PipelineService.generate` with a read-only `plan` agent on the default-branch clone. It
+  validates structured output with `requirementsGenerationSchema`, writes requirements and
+  documents in one transaction, finishes a `generate` step and returns to `completed` — no
+  plan approval, maker, checker, commit, push or PR for generation. Custom BullMQ job IDs
+  cannot contain `:`, so the job uses the run id directly (as index/tests/audit already do).
+- Web: `Requirement`/`Document` types and query/mutation hooks, a Requirements tab on repo
+  detail plus a `/repos/:repoId/requirements` deep link, with add/edit/delete forms, story
+  datalist, generation buttons and navigation to the live run log. New run kinds/statuses are
+  covered in badges/labels.
+- Live smoke on :4101 + dev DB: a synthetic ready repo with a module produced manual
+  requirements (explicit and auto keys), an approved edit, a linked document, an edited
+  document, and two queued generation runs with the correct scope; activity actions recorded.
+  The 500 from a `:`-containing job id was reproduced and fixed. All synthetic repos, rows
+  and queue jobs were removed; API `bun run check` passed 103 tests (11 P16) and the worker
+  booted with the new module wiring. Web typecheck/format clean.
 
 ### 2026-11-26 (P15 complete — autonomous resolution)
 
@@ -895,15 +933,15 @@ invent new P numbers — add genuinely new gaps to this table instead.
 | **P13 (done)** | Automated rollout policy                                    | Delivered in `gantry/rollout-policy`: per-repo auto-deploy after a recorded green PR merge with a chosen environment, optional pre-deploy health gate and a recorded checker/admin approver distinct from the maker; failed health checks can auto-rollback through P10's `Deployment` history. Merge detection remains manual; no webhook/polling.                                                                                      | existing #4, update #10/#11, new #12, Frontend "no automated rollout" |
 | **P14 (done)** | Scheduled tests + regression baseline                       | Delivered in `gantry/scheduled-tests`: per-repo opt-in full-suite runs on a worker tick, deterministic coverage/failure parsing, a stored baseline with per-run diff and alerts, a Tests tab, and opt-in scheduled re-sync of the connected repo list.                                                                                                                                                                                                                                              | existing #1/#2, update #4, new #8–10                                  |
 | **P15 (done)** | Autonomous resolution                                       | Delivered in `gantry/autonomous-resolution`: signal-derived recommendations, opt-in bounded extra maker attempts with turn/cost/time caps and telemetry, and a human-only PR gate (distinct checker/admin, no override, no default branch). Committed and pushed; opened as PR #9.                                                                                                                                                                                               | existing #3, update #2                                                |
-| **P16**        | Requirements + documentation generation                     | First-class `Requirement`/`Document` entities with CRUD and generation via the change pipeline, linked to modules/stories; covers "set up new requirements", "detailed requirements" and "documentation generation".                                                                                                                                                                                                        | new #1/#3/#7                                                          |
+| **P16 (done)** | Requirements + documentation generation                     | Delivered in `gantry/requirements-docs`: first-class `Requirement`/`Document` rows with CRUD and activity logging, exact story links, read-only generation runs on the existing pipeline (`generate` kind/status/role, structured output persisted as DB rows), and a Requirements tab/deep link. No commits, pushes or PRs from generation. Committed and pushed; no PR opened without approval.                                    | new #1/#3/#7                                                          |
 | **P17**        | Structured editing (stories, criteria, function, plan/diff) | Replace the `Module.userStories`/`acceptanceCriteria` JSON blobs with first-class rows and an editor; add a structured "update a function" path and inline editing of plan/diff before approval.                                                                                                                                                                                                                            | update #5/#6/#7, new #4/#5, §4.2                                      |
 | **P18**        | Third-party API registry                                    | Classify endpoints internal vs consumed third-party; a registry of provider, auth, owner and docs, linked to modules.                                                                                                                                                                                                                                                                                                       | new #6                                                                |
 | **P19**        | Full login / server-side auth                               | Replace the header actor switcher with real sessions and server-enforced maker/checker/admin permissions; keep the audited override only as an explicit demo-mode flag. Optional for the demo.                                                                                                                                                                                                                              | update #6/#12, Frontend "full login", §4.3                            |
 | **P20**        | Gantry CI + integration tests                               | GitHub Actions running API `bun run check` and web typecheck/format on PRs; API/worker integration tests with ephemeral Postgres/Redis; protect the default branch.                                                                                                                                                                                                                                                         | §2 "no CI", §7                                                        |
 
-**Rough priority:** P16 → P17 → P18 → P20 → P19 (login last, optional for
-the demo). P12–P15 are shipped; the demo can use the security pages, rollout policy,
-scheduled test baseline and bounded autonomous fixes now.
+**Rough priority:** P17 → P18 → P20 → P19 (login last, optional for the demo). P12–P16 are
+shipped; the demo can use the security pages, rollout policy, scheduled test baseline, bounded
+autonomous fixes and first-class requirements/documents now.
 
 **Standing constraints for all P items (from `AGENTS.md` and §6):** no paid model keys and no
 Claude Pro quota for Gantry runs; no default-branch writes; keep the checker read-only and

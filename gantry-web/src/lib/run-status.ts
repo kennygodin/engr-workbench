@@ -3,6 +3,7 @@ import type { RunStatus } from "./types";
 export const ACTIVE_STATUSES: RunStatus[] = [
   "queued",
   "indexing",
+  "generating",
   "planning",
   "making",
   "checking",
@@ -22,6 +23,7 @@ export const isWaiting = (status: RunStatus) =>
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   queued: "Queued",
   indexing: "Indexing",
+  generating: "Generating",
   planning: "Planning",
   awaiting_plan_approval: "Plan ready",
   making: "Making",

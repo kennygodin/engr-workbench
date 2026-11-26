@@ -12,6 +12,7 @@ import { RunEventsService } from './run-events.service';
 const STATUS_LABELS: Record<RunStatus, string> = {
   queued: 'Queued',
   indexing: 'Indexing',
+  generating: 'Generating requirements',
   planning: 'Planning',
   awaiting_plan_approval: 'Waiting for plan approval',
   making: 'Maker is writing the change',

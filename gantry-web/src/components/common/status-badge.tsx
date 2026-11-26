@@ -8,6 +8,7 @@ type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 const RUN_TONE: Record<RunStatus, Tone> = {
   queued: "neutral",
   indexing: "info",
+  generating: "info",
   planning: "info",
   awaiting_plan_approval: "warning",
   making: "info",

@@ -15,6 +15,7 @@ export const PIPELINE_JOBS = {
   PLAN: 'plan',
   EXECUTE: 'execute',
   OPEN_PR: 'open-pr',
+  GENERATE: 'generate',
 } as const;
 
 export type RunJob = { runId: string };

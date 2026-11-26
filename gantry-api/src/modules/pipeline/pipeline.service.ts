@@ -14,21 +14,33 @@ import {
   AGENT_ADAPTER,
   checkerSchema,
   planSchema,
+  requirementsGenerationSchema,
   toOutputSchema,
   type AgentAdapter,
   type CheckerOutput,
   type PlanOutput,
 } from '../agents';
+import { ActivityService } from '../activity';
 import { evaluateAutoFixBudget } from '../autonomy/autonomy-policy';
 import { RunEventsService, RunStateService } from '../events';
+import {
+  collectStories,
+  documentKind,
+  mergeGeneratedRequirements,
+  renderRequirementsMarkdown,
+  resolveStoryLink,
+  type ExistingRequirement,
+} from '../requirements/requirements-policy';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
 import {
   CHECKER_INSTRUCTIONS,
+  GENERATION_INSTRUCTIONS,
   MAKER_INSTRUCTIONS,
   PLAN_INSTRUCTIONS,
   checkerFeedback,
   checkerPrompt,
+  generationPrompt,
   makerPrompt,
   planPrompt,
   prBody,
@@ -39,6 +51,13 @@ type RunWithContext = Run & {
   repo: Repo;
   module: Module | null;
   autoFixRuns: AutoFixRun[];
+};
+
+type GenerationScope = {
+  moduleId?: string | null;
+  requirementId?: string | null;
+  mode?: string;
+  actor?: string;
 };
 
 const MAX_DIFF_FOR_REVIEW = 60_000;
@@ -60,6 +79,7 @@ export class PipelineService {
     private readonly workspaces: WorkspacesService,
     private readonly state: RunStateService,
     private readonly events: RunEventsService,
+    private readonly activity: ActivityService,
     private readonly security: SecurityService,
     @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
     @Inject(gantryConfig.KEY)
@@ -108,6 +128,190 @@ export class PipelineService {
       await this.state.setStatus(runId, 'awaiting_plan_approval', {
         plan: parsed.data,
       });
+    });
+  }
+
+  /**
+   * P16: read-only generation on the change pipeline. The agent reads the default-branch
+   * clone, never edits files, and its structured output becomes Requirement/Document rows.
+   * No plan approval, maker, checker or PR is involved in a generation run.
+   */
+  async generate(runId: string) {
+    await this.guard(runId, async (run) => {
+      await this.state.setStatus(runId, 'generating');
+      const scope = (run.scope ?? {}) as GenerationScope;
+      const mode = ['requirements', 'documentation', 'both'].includes(
+        scope.mode ?? '',
+      )
+        ? (scope.mode as string)
+        : 'requirements';
+      const clone = await this.workspaces.syncClone(run.repo);
+      const step = await this.state.startStep(runId, 'generate');
+      const existingRows = await this.prisma.requirement.findMany({
+        where: { repoId: run.repoId },
+        orderBy: { createdAt: 'asc' },
+      });
+      const existing: ExistingRequirement[] = existingRows.map((row) => ({
+        ...row,
+        story: row.story ?? null,
+        acceptanceCriteria: row.acceptanceCriteria ?? [],
+      }));
+      const requirement = scope.requirementId
+        ? await this.prisma.requirement.findFirst({
+            where: { id: scope.requirementId, repoId: run.repoId },
+          })
+        : null;
+
+      const result = await this.agent.run({
+        role: 'plan',
+        cwd: clone.path,
+        prompt: generationPrompt({
+          repo: {
+            fullName: run.repo.fullName,
+            language: run.repo.language,
+            frameworks: run.repo.frameworks,
+            testCommand: run.repo.testCommand,
+            buildCommand: run.repo.buildCommand,
+          },
+          module: run.module
+            ? {
+                name: run.module.name,
+                summary: run.module.summary,
+                paths: run.module.paths,
+                features: run.module.features,
+                endpoints: run.module.endpoints,
+                testFiles: run.module.testFiles,
+                userStories: run.module.userStories,
+              }
+            : null,
+          mode,
+          requirement: requirement
+            ? {
+                key: requirement.key,
+                title: requirement.title,
+                body: requirement.body,
+                story: requirement.story,
+                acceptanceCriteria: requirement.acceptanceCriteria,
+              }
+            : null,
+          existing: existing.map((row) => ({ key: row.key, title: row.title })),
+        }),
+        instructions: GENERATION_INSTRUCTIONS,
+        outputSchema: toOutputSchema(requirementsGenerationSchema),
+        effort: 'high',
+        onEvent: (event) =>
+          void this.events.emit(runId, { ...event, stepId: step.id }),
+      });
+      const parsed = result.ok
+        ? requirementsGenerationSchema.safeParse(result.structured)
+        : undefined;
+      if (!parsed?.success) {
+        const reason = result.error ?? 'Generation did not match the schema';
+        await this.state.finishStep(runId, step.id, {
+          ok: false,
+          summary: reason,
+          costUsd: result.costUsd,
+        });
+        throw new Error(reason);
+      }
+
+      const seeds = mergeGeneratedRequirements(
+        existing,
+        mode === 'documentation' ? [] : parsed.data.requirements,
+      );
+      const stories = collectStories(run.module);
+      const documents =
+        mode === 'documentation' && parsed.data.documents.length === 0
+          ? [
+              {
+                kind: 'requirements',
+                title: `${run.module?.name ?? run.repo.fullName} requirements`,
+                content: renderRequirementsMarkdown({
+                  repoFullName: run.repo.fullName,
+                  moduleName: run.module?.name ?? null,
+                  requirements: (mode === 'documentation'
+                    ? existing
+                    : seeds
+                  ).map((requirement) => ({
+                    key: requirement.key,
+                    title: requirement.title,
+                    body: requirement.body,
+                    story: resolveStoryLink(requirement.story, stories).story,
+                    acceptanceCriteria: requirement.acceptanceCriteria,
+                  })),
+                }),
+              },
+            ]
+          : parsed.data.documents;
+
+      await this.prisma.$transaction(async (tx) => {
+        for (const seed of seeds) {
+          const story = resolveStoryLink(seed.story, stories).story;
+          if (seed.id) {
+            await tx.requirement.update({
+              where: { id: seed.id },
+              data: {
+                title: seed.title,
+                body: seed.body,
+                story,
+                acceptanceCriteria: seed.acceptanceCriteria,
+                generatedByRunId: run.id,
+              },
+            });
+          } else {
+            await tx.requirement.create({
+              data: {
+                repoId: run.repoId,
+                moduleId: scope.moduleId ?? requirement?.moduleId ?? null,
+                key: seed.key,
+                title: seed.title,
+                body: seed.body,
+                story,
+                acceptanceCriteria: seed.acceptanceCriteria,
+                status: 'draft',
+                source: 'generated',
+                generatedByRunId: run.id,
+                actor: 'system',
+              },
+            });
+          }
+        }
+        for (const document of documents) {
+          await tx.document.create({
+            data: {
+              repoId: run.repoId,
+              moduleId: scope.moduleId ?? null,
+              requirementId: requirement?.id ?? null,
+              generatedByRunId: run.id,
+              kind: documentKind(document.kind),
+              title: document.title,
+              content: document.content,
+              actor: 'system',
+            },
+          });
+        }
+      });
+
+      const summary = `Generated ${seeds.length} requirements and ${documents.length} documents: ${parsed.data.summary}`;
+      await this.state.finishStep(runId, step.id, {
+        ok: true,
+        summary,
+        output: parsed.data,
+        costUsd: result.costUsd,
+      });
+      await this.activity.log({
+        repoId: run.repoId,
+        actor: scope.actor,
+        action: 'requirements.generated',
+        entityType: 'run',
+        entityId: runId,
+        summary,
+        after: asJson({
+          requirements: seeds.length,
+          documents: documents.length,
+        }),
+      });
+      await this.state.setStatus(runId, 'completed');
     });
   }
 
@@ -597,6 +801,10 @@ function moduleContext(module: Module | null): ModuleContext | null {
     endpoints: module.endpoints as Prisma.JsonValue,
     testFiles: module.testFiles,
   };
+}
+
+function asJson(value: unknown): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
 function shortTitle(prompt: string | null, max = 60) {

@@ -6,6 +6,7 @@ import { ModuleDetailPage } from "@/features/modules/pages/module-detail-page";
 import { OverviewPage } from "@/features/overview/pages/overview-page";
 import { RepoDetailPage } from "@/features/repos/pages/repo-detail-page";
 import { ReposPage } from "@/features/repos/pages/repos-page";
+import { RequirementsPage } from "@/features/requirements/pages/requirements-page";
 import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunDetailPage } from "@/features/runs/pages/run-detail-page";
 import { RunsPage } from "@/features/runs/pages/runs-page";
@@ -19,6 +20,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/repos", element: <ReposPage /> },
       { path: "/repos/:repoId", element: <RepoDetailPage /> },
       { path: "/repos/:repoId/audit", element: <AuditPage /> },
+      { path: "/repos/:repoId/requirements", element: <RequirementsPage /> },
       { path: "/repos/:repoId/security", element: <SecurityPage /> },
       { path: "/modules/:moduleId", element: <ModuleDetailPage /> },
       { path: "/runs", element: <RunsPage /> },
