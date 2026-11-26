@@ -5,6 +5,7 @@ import { ExportModule } from '../export';
 import { GithubModule } from '../github';
 import { IdentityModule } from '../identity';
 import { IndexingModule } from '../indexing';
+import { RolloutModule } from '../rollout';
 import { SecurityModule } from '../security';
 import { WorkspacesModule } from '../workspaces';
 import { ReposController } from './repos.controller';
@@ -20,6 +21,7 @@ import { ReposService } from './repos.service';
     WorkspacesModule,
     ExportModule,
     IdentityModule,
+    RolloutModule,
   ],
   controllers: [ReposController],
   providers: [ReposService],

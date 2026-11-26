@@ -102,6 +102,13 @@ model Repo {
   deployEnvironment String?  @map("deploy_environment")
   /// Run to reverse a deployment; receives $GANTRY_SHA and $GANTRY_PREVIOUS_SHA (P10).
   rollbackCommand  String?    @map("rollback_command")
+  /// Automated rollout policy (P13). The approver must be a checker/admin.
+  autoDeployEnabled     Boolean   @default(false) @map("auto_deploy_enabled")
+  autoDeployEnvironment String?   @map("auto_deploy_environment")
+  autoDeployApprovedBy  String?   @map("auto_deploy_approved_by")
+  autoDeployApprovedAt  DateTime? @map("auto_deploy_approved_at") @db.Timestamptz(3)
+  rolloutHealthGate     Boolean   @default(true) @map("rollout_health_gate")
+  autoRollbackEnabled   Boolean   @default(false) @map("auto_rollback_enabled")
   lastDeployAt     DateTime?  @map("last_deploy_at") @db.Timestamptz(3)
   lastDeployStatus String?    @map("last_deploy_status")
   lastDeployOutput String?    @map("last_deploy_output")
@@ -352,6 +359,9 @@ model Run {
   verifyOutput   String?   @map("verify_output")
   attempt        Int       @default(0)
   prUrl          String?   @map("pr_url")
+  /// Merge of the PR recorded by a person or webhook; triggers P13 auto rollout.
+  prMergedAt     DateTime? @map("pr_merged_at") @db.Timestamptz(3)
+  prMergedBy     String?   @map("pr_merged_by")
   /// Human who requested the run, and the two approval gates (P10 four-eyes).
   requestedBy      String?   @map("requested_by")
   approvedBy       String?   @map("approved_by") @db.Uuid

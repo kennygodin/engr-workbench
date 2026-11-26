@@ -37,6 +37,12 @@ export type Repo = {
   deployCommand: string | null;
   deployEnvironment: string | null;
   rollbackCommand: string | null;
+  autoDeployEnabled: boolean;
+  autoDeployEnvironment: string | null;
+  autoDeployApprovedBy: string | null;
+  autoDeployApprovedAt: string | null;
+  rolloutHealthGate: boolean;
+  autoRollbackEnabled: boolean;
   healthCheckUrl: string | null;
   healthCheckCommand: string | null;
   lastHealthAt: string | null;
@@ -55,6 +61,21 @@ export type Repo = {
   updatedAt: string;
   _count?: { modules: number; runs?: number };
   runs?: Run[];
+};
+
+/** Configuration and live readiness of automated rollouts (P13). */
+export type RolloutStatus = {
+  repoId: string;
+  enabled: boolean;
+  environment: string | null;
+  healthGate: boolean;
+  autoRollback: boolean;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  approvalValid: boolean;
+  gateStatus: SecurityGateStatus;
+  blockers: string[];
+  ready: boolean;
 };
 
 /** A recorded rollout or rollback (P10). */
@@ -246,6 +267,8 @@ export type Run = {
   verifyOutput: string | null;
   attempt: number;
   prUrl: string | null;
+  prMergedAt: string | null;
+  prMergedBy: string | null;
   previewUrl: string | null;
   previewStatus: string | null;
   previewPort: number | null;

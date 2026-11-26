@@ -13,11 +13,11 @@ import { evaluateRollback } from '../deployments/deployment-policy';
 import { GithubService } from '../github';
 import { evaluateApproval, IdentityService } from '../identity';
 import { IndexingService } from '../indexing';
+import { probeHealth, RolloutService } from '../rollout';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
 import type { CreateProjectDto, DeployDto, UpdateRepoDto } from './repos.dto';
 
-const HEALTH_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
 @Injectable()
@@ -31,6 +31,7 @@ export class ReposService {
     private readonly identity: IdentityService,
     private readonly alerts: AlertsService,
     private readonly security: SecurityService,
+    private readonly rollout: RolloutService,
   ) {}
 
   list() {
@@ -127,31 +128,10 @@ export class ReposService {
   /** Runs the repo's health check (URL or command) and records the result. */
   async checkHealth(id: string) {
     const repo = await this.prisma.repo.findUniqueOrThrow({ where: { id } });
-    let ok: boolean;
-    let output = '';
-    if (repo.healthCheckUrl) {
-      try {
-        const response = await fetch(repo.healthCheckUrl, {
-          signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_MS),
-        });
-        ok = response.ok;
-        output = `HTTP ${response.status}`;
-      } catch (error) {
-        ok = false;
-        output = error instanceof Error ? error.message : String(error);
-      }
-    } else if (repo.healthCheckCommand) {
-      const result = await this.workspaces.runShell(
-        this.workspaces.repoPath(repo.fullName),
-        repo.healthCheckCommand,
-        () => {},
-        HEALTH_CHECK_TIMEOUT_MS,
-      );
-      ok = result.code === 0;
-      output = tail((result.stdout + result.stderr).trim(), 500);
-    } else {
+    const probe = await probeHealth(repo, this.workspaces);
+    if (!probe.configured)
       throw new ConflictException('No health check configured for this repo');
-    }
+    const { ok, output } = probe;
     const updated = await this.prisma.repo.update({
       where: { id: repo.id },
       data: {
@@ -172,6 +152,7 @@ export class ReposService {
         data: { output: output.slice(0, 500) },
       });
     }
+    if (!ok) await this.rollout.onHealthFailed(repo.id, output);
     return updated;
   }
 
