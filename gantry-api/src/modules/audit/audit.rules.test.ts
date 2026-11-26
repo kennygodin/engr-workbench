@@ -76,6 +76,11 @@ describe('auditRepository', () => {
   it('recognises README, lockfile, CI and tests', async () => {
     const result = await auditRepository(root, { fullName: 'acme/tiny-repo' });
     const byTitle = new Map(result.items.map((item) => [item.title, item]));
+    // Lowercase lookup keys must never be used as filesystem paths: on Linux
+    // `README.md` cannot be read as `readme.md` (macOS hides this bug).
+    expect(byTitle.get('README present and accurate')?.evidence).toContain(
+      'README.md present',
+    );
     expect(byTitle.get('README present and accurate')?.status).toBe('good');
     expect(byTitle.get('Dependency lockfile committed')?.status).toBe('good');
     expect(byTitle.get('CI pipeline configured')?.status).toBe('good');

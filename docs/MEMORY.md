@@ -13,7 +13,8 @@ must move to free models.
 worktree from `origin/main` at `b63e3ba` (P19/PR #13 merged); committed and pushed, then opened
 as PR #14 after approval. Do not invent new P numbers; add genuinely new gaps to §9 instead.
 The remaining manual step is **branch protection on `main`** (admin-only, documented in
-`docs/CI.md`).
+`docs/CI.md`). PR #14's first CI run caught a Linux-only case-sensitivity bug in the audit
+file scanner; fixed and pushed to the same branch for a rerun.
 
 **P20 — Gantry CI + integration tests: done in `gantry/ci-integration`** (see §8). PRs run
 `.github/workflows/ci.yml` (`checks`: API format/lint/typecheck/151 unit tests + web
@@ -1065,6 +1066,12 @@ status: "queued" } }`; smoke repo deleted from GitHub after the check.
 - Verified locally: API `bun run check` (151 pass), web `format:check` + `typecheck`,
   `bun run test:integration:local` (5 pass, containers torn down). No agent models were used.
   Committed and pushed, then opened as PR #14 after approval; no default-branch writes.
+- PR #14's first `checks` run failed on Linux: `auditRepository` lowercased file paths for
+  matching **and then used them to read files**. macOS resolved `readme.md` → `README.md`, but
+  Linux could not, so uppercase files were silently dropped from audits. Fixed `collect()` to
+  keep a lowercase key for matching and the real relative path for `stat`/`readFile`, and added
+  an evidence assertion to the audit test. Verified with the same Bun 1.2.18 image on Linux
+  (151 pass) and locally (151 pass); pushed to the PR branch for CI rerun.
 
 ## 9. Numbered P items (all shipped P11–P20)
 

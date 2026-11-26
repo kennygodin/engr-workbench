@@ -87,6 +87,7 @@ type Tree = {
   rootNames: Set<string>;
 };
 
+/** Case-insensitive key used for matching; never used as a filesystem path. */
 function normalized(root: string, path: string) {
   return relative(root, path).split(sep).join('/').toLowerCase();
 }
@@ -100,6 +101,8 @@ function shouldSkip(name: string) {
 
 async function collect(root: string): Promise<Tree> {
   const paths: string[] = [];
+  /** Lowercase lookup key -> real relative path; case-sensitive filesystems need the latter. */
+  const actualPaths = new Map<string, string>();
   const queue = [root];
   while (queue.length && paths.length < MAX_FILES) {
     const dir = queue.shift()!;
@@ -113,7 +116,10 @@ async function collect(root: string): Promise<Tree> {
       if (entry.isDirectory()) {
         if (!shouldSkip(entry.name)) queue.push(join(dir, entry.name));
       } else if (entry.isFile() && !shouldSkip(entry.name)) {
-        paths.push(normalized(root, join(dir, entry.name)));
+        const absolute = join(dir, entry.name);
+        const path = normalized(root, absolute);
+        paths.push(path);
+        actualPaths.set(path, relative(root, absolute).split(sep).join('/'));
       }
     }
   }
@@ -121,10 +127,11 @@ async function collect(root: string): Promise<Tree> {
   const texts = new Map<string, string>();
   for (const path of paths) {
     if (texts.size >= MAX_TEXT_FILES || !TEXT_EXTENSIONS.test(path)) continue;
+    const actual = actualPaths.get(path)!;
     try {
-      const info = await stat(join(root, path));
+      const info = await stat(join(root, actual));
       if (info.size > MAX_FILE_BYTES) continue;
-      texts.set(path, await readFile(join(root, path), 'utf8'));
+      texts.set(path, await readFile(join(root, actual), 'utf8'));
     } catch {
       // Unreadable files are simply not evidence.
     }
