@@ -17,8 +17,8 @@ login) is optional for the demo; all other P items are still open.
 Per-repo opt-in full-suite runs on a worker tick; deterministic parsing of test counts,
 coverage and failing names; an accepted baseline with a per-run diff; and worker-only
 scheduled re-sync of the connected repo list. Two new queues (`tests`, `repo_sync`), a Tests
-tab and new alert triggers (`test_failed`, `test_regression`). Branch is committed and pushed;
-no PR opened, no default-branch writes.
+tab and new alert triggers (`test_failed`, `test_regression`). Merged into `main` via PR #8
+as `e700985`; no agent wrote to the default branch.
 
 **P13 — automated rollout policy: done in `gantry/rollout-policy`** (see §8). A per-repo
 policy auto-deploys after a green run's PR is recorded as merged, with a checker/admin
@@ -448,7 +448,8 @@ plan/checker/audit = `claude-opus-5-5`, maker = `claude-sonnet-5`.
 ### 2026-11-26 (P14 complete — scheduled tests + regression baseline)
 
 - Branch `gantry/scheduled-tests` from `origin/main` at `1a35b54` (merged P13/PR #7); local
-  `main` was not touched, no PR opened and no AI attribution in code or commits.
+  `main` was not touched and no AI attribution was used in code or commits. Opened as PR #8
+  after approval and merged to `main` as `e700985`.
 - Pure policy + 8 tests in `modules/tests/test-regression-policy.ts`: `parseTestOutput`
   handles Jest/Vitest (`Tests: …`), compact Pytest summaries, coverage.py/coverage table
   lines, ANSI colour and common failing-test line prefixes; `compareTests` reports coverage
