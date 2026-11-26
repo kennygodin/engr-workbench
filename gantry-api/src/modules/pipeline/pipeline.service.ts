@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
-import { tail } from '../../common/utils/exec';
+import { exec, tail } from '../../common/utils/exec';
 import type { Module, Prisma, Repo, Run } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import {
@@ -237,12 +237,39 @@ export class PipelineService {
       DEPLOY_TIMEOUT_MS,
     );
     const output = (result.stdout + result.stderr).trim();
+    const status = result.code === 0 ? 'ok' : 'failed';
+    const shaResult = await exec('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+    const actor = run.requestedBy || 'user';
+    const deployment = await this.prisma.deployment.create({
+      data: {
+        repoId: run.repo.id,
+        runId: run.id,
+        kind: 'deploy',
+        status,
+        command,
+        environment: run.repo.deployEnvironment,
+        sha: shaResult.code === 0 ? shaResult.stdout.trim() : null,
+        output: tail(output, 2_000),
+        actor,
+      },
+    });
     await this.prisma.repo.update({
       where: { id: run.repo.id },
       data: {
         lastDeployAt: new Date(),
-        lastDeployStatus: result.code === 0 ? 'ok' : 'failed',
+        lastDeployStatus: status,
         lastDeployOutput: tail(output, 2_000),
+      },
+    });
+    await this.prisma.activityLog.create({
+      data: {
+        repoId: run.repo.id,
+        actor,
+        action: 'repo.deployed',
+        entityType: 'deployment',
+        entityId: deployment.id,
+        summary: `$ ${command.slice(0, 100)} → ${status}`,
+        after: { status, deploymentId: deployment.id },
       },
     });
     await this.state.finishStep(run.id, step.id, {

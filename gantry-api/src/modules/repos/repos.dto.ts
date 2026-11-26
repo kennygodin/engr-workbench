@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -68,6 +69,12 @@ export class UpdateRepoDto {
   @IsOptional()
   @ValidateIf((_, v) => v !== null)
   @IsString()
+  @MaxLength(500)
+  rollbackCommand?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
   @MaxLength(2048)
   healthCheckUrl?: string | null;
 
@@ -89,4 +96,26 @@ export class UpdateRepoDto {
   @Min(1024)
   @Max(65535)
   previewPort?: number | null;
+}
+
+/** Who is deploying or rolling back, plus the four-eyes override for rollbacks. */
+export class DeployDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  actor?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  approvedBy?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  override?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }

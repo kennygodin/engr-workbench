@@ -36,6 +36,7 @@ export type Repo = {
   testCommand: string | null;
   deployCommand: string | null;
   deployEnvironment: string | null;
+  rollbackCommand: string | null;
   healthCheckUrl: string | null;
   healthCheckCommand: string | null;
   lastHealthAt: string | null;
@@ -52,6 +53,27 @@ export type Repo = {
   updatedAt: string;
   _count?: { modules: number; runs?: number };
   runs?: Run[];
+};
+
+/** A recorded rollout or rollback (P10). */
+export type Deployment = {
+  id: string;
+  repoId: string;
+  runId: string | null;
+  kind: "deploy" | "rollback" | string;
+  status: "running" | "ok" | "failed" | string;
+  environment: string | null;
+  command: string;
+  sha: string | null;
+  previousSha: string | null;
+  output: string | null;
+  actor: string;
+  approvedBy: string | null;
+  override: boolean;
+  reason: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  rolledBackAt: string | null;
 };
 
 export type Feature = {
@@ -226,8 +248,11 @@ export type Run = {
   previewStatus: string | null;
   previewPort: number | null;
   previewOutput: string | null;
+  requestedBy: string | null;
   approvedBy: string | null;
   approvedAt: string | null;
+  planApprovedAt: string | null;
+  changeApprovedAt: string | null;
   costUsd: string;
   error: string | null;
   createdAt: string;

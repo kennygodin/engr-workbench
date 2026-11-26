@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,7 +15,9 @@ import {
 } from '../../infrastructure/queue/queue.constants';
 import { ActivityService } from '../activity';
 import { RunStateService } from '../events';
-import type { CreateChangeRunDto } from './runs.dto';
+import { evaluateApproval } from '../identity';
+import { IdentityService } from '../identity';
+import type { ApproveDto, CreateChangeRunDto } from './runs.dto';
 
 const ACTIVE: RunStatus[] = [
   'queued',
@@ -32,6 +35,7 @@ export class RunsService {
     private readonly prisma: PrismaService,
     private readonly state: RunStateService,
     private readonly activity: ActivityService,
+    private readonly identity: IdentityService,
     @InjectQueue(QUEUES.PIPELINE) private readonly pipeline: Queue<RunJob>,
   ) {}
 
@@ -73,27 +77,30 @@ export class RunsService {
         moduleId: dto.moduleId,
         kind: 'change',
         prompt: dto.prompt,
+        requestedBy: dto.requestedBy?.trim() || 'user',
       },
     });
     await this.enqueue(run.id, PIPELINE_JOBS.PLAN);
     return run;
   }
 
-  async approvePlan(id: string, approvedBy?: string) {
+  async approvePlan(id: string, dto: ApproveDto) {
     const run = await this.expectStatus(id, 'awaiting_plan_approval');
+    const approver = await this.authorize(id, run.repoId, run.requestedBy, dto);
     await this.activity.log({
       repoId: run.repoId,
-      actor: approvedBy,
+      actor: approver.name,
       action: 'plan.approved',
       entityType: 'run',
       entityId: id,
       summary: `Approved the plan for run ${id.slice(0, 8)}`,
+      after: { approver: approver.name, role: approver.role },
     });
-    await this.state.setStatus(
-      id,
-      'queued',
-      approvedBy ? { approver: { connect: { id: approvedBy } } } : {},
-    );
+    await this.state.setStatus(id, 'queued', {
+      approver: { connect: { id: approver.id } },
+      approvedAt: new Date(),
+      planApprovedAt: new Date(),
+    });
     await this.enqueue(id, PIPELINE_JOBS.EXECUTE);
     return this.get(id);
   }
@@ -106,21 +113,23 @@ export class RunsService {
     return this.get(id);
   }
 
-  async approveChange(id: string, approvedBy?: string) {
+  async approveChange(id: string, dto: ApproveDto) {
     const run = await this.expectStatus(id, 'awaiting_change_approval');
+    const approver = await this.authorize(id, run.repoId, run.requestedBy, dto);
     await this.activity.log({
       repoId: run.repoId,
-      actor: approvedBy,
+      actor: approver.name,
       action: 'change.approved',
       entityType: 'run',
       entityId: id,
       summary: `Approved the change for run ${id.slice(0, 8)}`,
+      after: { approver: approver.name, role: approver.role },
     });
-    await this.state.setStatus(
-      id,
-      'queued',
-      approvedBy ? { approver: { connect: { id: approvedBy } } } : {},
-    );
+    await this.state.setStatus(id, 'queued', {
+      approver: { connect: { id: approver.id } },
+      approvedAt: new Date(),
+      changeApprovedAt: new Date(),
+    });
     await this.enqueue(id, PIPELINE_JOBS.OPEN_PR);
     return this.get(id);
   }
@@ -149,6 +158,37 @@ export class RunsService {
 
   isActive(status: RunStatus) {
     return ACTIVE.includes(status);
+  }
+
+  /** Resolves the approver, enforces four-eyes and records any override. */
+  private async authorize(
+    id: string,
+    repoId: string,
+    requestedBy: string | null,
+    dto: ApproveDto,
+  ) {
+    const approver = await this.identity.resolve(dto.approvedBy);
+    const decision = evaluateApproval({
+      requester: requestedBy,
+      approver: approver.name,
+      approverRole: approver.role,
+      override: dto.override,
+      reason: dto.reason,
+    });
+    if (!decision.allowed) throw new ForbiddenException(decision.message);
+    if (decision.overrideApplied) {
+      await this.activity.log({
+        repoId,
+        actor: approver.name,
+        action: 'approval.override',
+        entityType: 'run',
+        entityId: id,
+        summary: `Four-eyes override by ${approver.name}: ${dto.reason?.trim()}`,
+        before: { requester: requestedBy || 'user', approver: approver.name },
+        after: { override: true, reason: dto.reason?.trim() },
+      });
+    }
+    return approver;
   }
 
   private async expectStatus(id: string, status: RunStatus) {

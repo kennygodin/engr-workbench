@@ -100,6 +100,8 @@ model Repo {
   /// Runs after the PR is opened; recorded on the repo as lastDeploy*.
   deployCommand    String?    @map("deploy_command")
   deployEnvironment String?  @map("deploy_environment")
+  /// Run to reverse a deployment; receives $GANTRY_SHA and $GANTRY_PREVIOUS_SHA (P10).
+  rollbackCommand  String?    @map("rollback_command")
   lastDeployAt     DateTime?  @map("last_deploy_at") @db.Timestamptz(3)
   lastDeployStatus String?    @map("last_deploy_status")
   lastDeployOutput String?    @map("last_deploy_output")
@@ -123,6 +125,7 @@ model Repo {
   securityReports SecurityReport[]
   shareLinks   ShareLink[]
   activityLog  ActivityLog[]
+  deployments  Deployment[]
 
   @@map("repos")
 }
@@ -291,6 +294,36 @@ model ActivityLog {
   @@map("activity_log")
 }
 
+/// A recorded rollout or rollback of a repo (P10). Commands stay in the repo config;
+/// this table is the durable history of what was run, by whom, against which SHA.
+model Deployment {
+  id           String    @id @default(uuid()) @db.Uuid
+  repoId       String    @map("repo_id") @db.Uuid
+  runId        String?   @map("run_id") @db.Uuid
+  /// "deploy" or "rollback".
+  kind         String
+  /// "running", "ok" or "failed".
+  status       String
+  environment  String?
+  command      String
+  sha          String?
+  previousSha  String?   @map("previous_sha")
+  output       String?
+  actor        String
+  approvedBy   String?   @map("approved_by")
+  /// True when a person approved their own action; the reason is logged in ActivityLog.
+  override     Boolean   @default(false)
+  reason       String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
+  rolledBackAt DateTime? @map("rolled_back_at") @db.Timestamptz(3)
+
+  repo Repo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@index([repoId, createdAt])
+  @@map("deployments")
+}
+
 /// One piece of work: indexing a repo, or one change request through the pipeline.
 model Run {
   id             String    @id @default(uuid()) @db.Uuid
@@ -314,9 +347,12 @@ model Run {
   verifyOutput   String?   @map("verify_output")
   attempt        Int       @default(0)
   prUrl          String?   @map("pr_url")
-  /// Approver of the plan / of the change (auth-lite identity; docs/MEMORY.md §5 P2).
-  approvedBy     String?   @map("approved_by") @db.Uuid
-  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  /// Human who requested the run, and the two approval gates (P10 four-eyes).
+  requestedBy      String?   @map("requested_by")
+  approvedBy       String?   @map("approved_by") @db.Uuid
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(3)
+  planApprovedAt   DateTime? @map("plan_approved_at") @db.Timestamptz(3)
+  changeApprovedAt DateTime? @map("change_approved_at") @db.Timestamptz(3)
   /// Preview environment for this change run (P4).
   previewUrl     String?   @map("preview_url")
   previewStatus  String?   @map("preview_status")

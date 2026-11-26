@@ -186,12 +186,13 @@ export class WorkspacesService {
     command: string,
     onLine: (line: string) => void,
     timeoutMs: number,
+    env: NodeJS.ProcessEnv = {},
   ): Promise<ExecResult> {
     return exec('bash', ['-lc', command], {
       cwd: worktree,
       timeoutMs,
       onLine,
-      env: { CI: 'true', FORCE_COLOR: '0' },
+      env: { CI: 'true', FORCE_COLOR: '0', ...env },
     });
   }
 

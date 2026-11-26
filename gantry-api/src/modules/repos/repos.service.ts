@@ -1,16 +1,19 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { tail, execOrThrow } from '../../common/utils/exec';
+import { exec, tail, execOrThrow } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ActivityService } from '../activity';
+import { evaluateRollback } from '../deployments/deployment-policy';
 import { GithubService } from '../github';
+import { evaluateApproval, IdentityService } from '../identity';
 import { IndexingService } from '../indexing';
 import { WorkspacesService } from '../workspaces';
-import type { CreateProjectDto, UpdateRepoDto } from './repos.dto';
+import type { CreateProjectDto, DeployDto, UpdateRepoDto } from './repos.dto';
 
 const HEALTH_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -23,6 +26,7 @@ export class ReposService {
     private readonly indexing: IndexingService,
     private readonly workspaces: WorkspacesService,
     private readonly activity: ActivityService,
+    private readonly identity: IdentityService,
   ) {}
 
   list() {
@@ -154,14 +158,33 @@ export class ReposService {
     });
   }
 
-  /** Runs the configured deploy command in the repo's clone and records the outcome (P8). */
-  async deploy(id: string) {
+  /** Runs the configured deploy command in the repo's clone and records a deployment (P8/P10). */
+  async deploy(id: string, dto: DeployDto = {}) {
     const repo = await this.prisma.repo.findUniqueOrThrow({ where: { id } });
     const command = repo.deployCommand?.trim();
     if (!command)
       throw new BadRequestException(
         'No deploy command configured for this repo',
       );
+
+    const actor = await this.identity.resolve(dto.actor);
+    const previous = await this.prisma.deployment.findFirst({
+      where: { repoId: id, status: 'ok' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const sha = await this.currentSha(repo.fullName);
+    const deployment = await this.prisma.deployment.create({
+      data: {
+        repoId: id,
+        kind: 'deploy',
+        status: 'running',
+        command,
+        environment: repo.deployEnvironment,
+        sha,
+        previousSha: previous?.sha ?? null,
+        actor: actor.name,
+      },
+    });
 
     await this.prisma.repo.update({
       where: { id },
@@ -172,9 +195,14 @@ export class ReposService {
       command,
       () => {},
       DEPLOY_TIMEOUT_MS,
+      this.deployEnv(repo.deployEnvironment, sha, previous?.sha),
     );
     const output = tail((result.stdout + result.stderr).trim(), 2_000);
     const status = result.code === 0 ? 'ok' : 'failed';
+    await this.prisma.deployment.update({
+      where: { id: deployment.id },
+      data: { status, output, finishedAt: new Date() },
+    });
     const updated = await this.prisma.repo.update({
       where: { id },
       data: {
@@ -185,14 +213,150 @@ export class ReposService {
     });
     await this.activity.log({
       repoId: id,
-      actor: 'user',
+      actor: actor.name,
       action: 'repo.deployed',
-      entityType: 'repo',
-      entityId: id,
+      entityType: 'deployment',
+      entityId: deployment.id,
       summary: `$ ${command.slice(0, 100)} → ${status}`,
-      after: { status, output },
+      after: { status, output, sha, deploymentId: deployment.id },
     });
     return updated;
+  }
+
+  /** Deployment history, newest first (P10). */
+  listDeployments(id: string, limit = 20) {
+    return this.prisma.deployment.findMany({
+      where: { repoId: id },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  /**
+   * Reverses a successful deployment with the configured rollback command (P10).
+   * The approver must be different from the deployer unless an override is recorded.
+   */
+  async rollback(id: string, deploymentId: string, dto: DeployDto = {}) {
+    const repo = await this.prisma.repo.findUniqueOrThrow({ where: { id } });
+    const command = repo.rollbackCommand?.trim() ?? '';
+    const target = await this.prisma.deployment.findFirst({
+      where: { id: deploymentId, repoId: id },
+    });
+    const rollbackGuard = evaluateRollback({
+      kind: target?.kind,
+      status: target?.status,
+      rolledBack: Boolean(target?.rolledBackAt),
+      command,
+    });
+    if (!rollbackGuard.allowed)
+      throw new BadRequestException(rollbackGuard.message);
+
+    const actor = await this.identity.resolve(dto.actor);
+    const approver = await this.identity.resolve(dto.approvedBy ?? dto.actor);
+    const approval = evaluateApproval({
+      requester: target!.actor,
+      approver: approver.name,
+      approverRole: approver.role,
+      override: dto.override,
+      reason: dto.reason,
+    });
+    if (!approval.allowed) throw new ForbiddenException(approval.message);
+    if (approval.overrideApplied) {
+      await this.activity.log({
+        repoId: id,
+        actor: approver.name,
+        action: 'approval.override',
+        entityType: 'deployment',
+        entityId: deploymentId,
+        summary: `Four-eyes override by ${approver.name}: ${dto.reason?.trim()}`,
+        before: { deployer: target!.actor, approver: approver.name },
+        after: { override: true, reason: dto.reason?.trim() },
+      });
+    }
+
+    const currentSha = await this.currentSha(repo.fullName);
+    const deployment = await this.prisma.deployment.create({
+      data: {
+        repoId: id,
+        kind: 'rollback',
+        status: 'running',
+        command,
+        environment: repo.deployEnvironment,
+        sha: target!.sha,
+        previousSha: currentSha,
+        actor: actor.name,
+        approvedBy: approver.name,
+        override: approval.overrideApplied,
+        reason: dto.reason?.trim() || null,
+      },
+    });
+    const result = await this.workspaces.runShell(
+      this.workspaces.repoPath(repo.fullName),
+      command,
+      () => {},
+      DEPLOY_TIMEOUT_MS,
+      this.deployEnv(repo.deployEnvironment, target!.sha, currentSha),
+    );
+    const output = tail((result.stdout + result.stderr).trim(), 2_000);
+    const status = result.code === 0 ? 'ok' : 'failed';
+    await this.prisma.deployment.update({
+      where: { id: deployment.id },
+      data: { status, output, finishedAt: new Date() },
+    });
+    if (status === 'ok') {
+      await this.prisma.deployment.update({
+        where: { id: deploymentId },
+        data: { rolledBackAt: new Date() },
+      });
+    }
+    const updated = await this.prisma.repo.update({
+      where: { id },
+      data: {
+        lastDeployAt: new Date(),
+        lastDeployStatus: status === 'ok' ? 'rolled_back' : 'failed',
+        lastDeployOutput: output,
+      },
+    });
+    await this.activity.log({
+      repoId: id,
+      actor: actor.name,
+      action: 'repo.rolled_back',
+      entityType: 'deployment',
+      entityId: deployment.id,
+      summary: `Rolled back ${target!.sha?.slice(0, 8) ?? 'deployment'} → ${status}`,
+      after: {
+        status,
+        output,
+        sha: target!.sha,
+        approver: approver.name,
+        deploymentId: deployment.id,
+      },
+    });
+    return updated;
+  }
+
+  private deployEnv(
+    environment: string | null,
+    sha: string | null,
+    previousSha?: string | null,
+  ): NodeJS.ProcessEnv {
+    return {
+      GANTRY_ENV: environment ?? '',
+      GANTRY_SHA: sha ?? '',
+      GANTRY_PREVIOUS_SHA: previousSha ?? '',
+    };
+  }
+
+  private async currentSha(fullName: string): Promise<string | null> {
+    const result = await exec('git', [
+      '-C',
+      this.workspaces.repoPath(fullName),
+      'rev-parse',
+      'HEAD',
+    ]);
+    return result.code === 0
+      ? result.stdout.trim().split('\n').pop() || null
+      : null;
   }
 
   async update(id: string, dto: UpdateRepoDto) {

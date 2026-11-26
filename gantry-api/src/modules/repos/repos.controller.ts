@@ -12,7 +12,12 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ExportService } from '../export';
-import { ConnectRepoDto, CreateProjectDto, UpdateRepoDto } from './repos.dto';
+import {
+  ConnectRepoDto,
+  CreateProjectDto,
+  DeployDto,
+  UpdateRepoDto,
+} from './repos.dto';
 import { ReposService } from './repos.service';
 
 @ApiTags('repos')
@@ -63,10 +68,25 @@ export class ReposController {
     return this.repos.checkHealth(id);
   }
 
-  /** Deploys the latest clone with the repo's deployCommand (P8). */
+  /** Deploys the latest clone with the repo's deployCommand and records it (P8/P10). */
   @Post(':id/deploy')
-  deploy(@Param('id', ParseUUIDPipe) id: string) {
-    return this.repos.deploy(id);
+  deploy(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DeployDto) {
+    return this.repos.deploy(id, dto);
+  }
+
+  @Get(':id/deployments')
+  deployments(@Param('id', ParseUUIDPipe) id: string) {
+    return this.repos.listDeployments(id);
+  }
+
+  /** Rolls a successful deployment back with the repo's rollbackCommand (P10). */
+  @Post(':id/deployments/:deploymentId/rollback')
+  rollback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('deploymentId', ParseUUIDPipe) deploymentId: string,
+    @Body() dto: DeployDto,
+  ) {
+    return this.repos.rollback(id, deploymentId, dto);
   }
 
   /** Download the catalog as JSON (default) or Markdown (P4 export/share). */
