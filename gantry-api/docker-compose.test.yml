@@ -1,0 +1,31 @@
+# Ephemeral Postgres/Redis for `bun run test:integration:local` and CI.
+# No named volumes: all data lives in the container until `down -v`.
+name: gantry-integration
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gantry
+      POSTGRES_PASSWORD: gantry
+      POSTGRES_DB: gantry_test
+    ports:
+      - '${TEST_DB_PORT:-5542}:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gantry -d gantry_test']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '${TEST_REDIS_PORT:-6502}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 15

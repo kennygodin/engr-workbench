@@ -14,7 +14,7 @@
     "types": ["bun", "node"],
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
+    "rootDir": ".",
     "incremental": true,
     "skipLibCheck": true,
     "strict": true,
@@ -23,5 +23,5 @@
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "scripts", "prisma"]
+  "include": ["src", "scripts", "test", "prisma"]
 }

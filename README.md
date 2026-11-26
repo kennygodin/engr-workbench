@@ -38,6 +38,11 @@ bun run dev                   # http://localhost:5180
 - Per-run worktrees: `~/.gantry/worktrees/<run-id>` on branch `gantry/<run-id prefix>`
 - Agents never touch the default branch; a PR is only opened after a person approves the change.
 
+## Tests and CI
+
+See `docs/CI.md` for the PR workflow, the ephemeral Postgres/Redis integration suite
+(`cd gantry-api && bun run test:integration:local`) and the one-time branch protection setup.
+
 ## Settings (`gantry-api/.env`)
 
 | Variable | Default | Meaning |
