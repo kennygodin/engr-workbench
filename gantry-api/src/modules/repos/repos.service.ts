@@ -32,6 +32,7 @@ import type {
   DeployDto,
   UpdateRepoDto,
 } from './repos.dto';
+import { ghCreateHint, ghFailureReason } from './github-errors';
 
 @Injectable()
 export class ReposService {
@@ -199,7 +200,7 @@ export class ReposService {
       dto.visibility === 'public' ? '--public' : '--private',
     ];
     if (dto.description) args.push('-d', dto.description);
-    const output = await execOrThrow('gh', args, { timeoutMs: 60_000 });
+    const output = await this.createGithubRepo(dto.name, args);
     const fullName = await this.resolveCreatedName(dto.name);
     const branch = await this.github.ensureInitialCommit(
       fullName,
@@ -222,6 +223,18 @@ export class ReposService {
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run, created: output.trim() };
+  }
+
+  /** Runs `gh repo create`; a refusal from GitHub is a 400 with GitHub's reason, not a bare 500. */
+  private async createGithubRepo(name: string, args: string[]) {
+    try {
+      return await execOrThrow('gh', args, { timeoutMs: 60_000 });
+    } catch (error) {
+      const reason = ghFailureReason(error);
+      throw new BadRequestException(
+        `GitHub could not create "${name}": ${reason}.${ghCreateHint(name, reason)}`,
+      );
+    }
   }
 
   /** `gh repo create name` puts the repo under the signed-in account; find out which. */
@@ -269,7 +282,7 @@ export class ReposService {
         dto.visibility === 'public' ? '--public' : '--private',
       ];
       if (dto.description) args.push('-d', dto.description);
-      await execOrThrow('gh', args, { timeoutMs: 60_000 });
+      await this.createGithubRepo(dto.name, args);
       const fullName = await this.resolveCreatedName(dto.name);
       const branch = await this.github.ensureInitialCommit(
         fullName,

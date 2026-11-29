@@ -84,11 +84,18 @@ export function NewProjectDialog({ trigger }: { trigger: React.ReactElement }) {
             <Label htmlFor="project-name">Name</Label>
             <Input
               id="project-name"
-              placeholder={local ? "my-service" : "owner/my-service"}
+              placeholder="my-service"
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoFocus
             />
+            {!local && (
+              <p className="text-muted-foreground text-2xs">
+                Just a name creates it under your own GitHub account. To use an
+                organisation, write your-org/name with a real organisation you
+                can create repositories in.
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="project-description">Description (optional)</Label>
