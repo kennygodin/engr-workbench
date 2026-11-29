@@ -51,6 +51,7 @@ import {
   prBody,
   type ModuleContext,
 } from './prompts';
+import { isAgentTimeout } from '../agents/agent-timeout';
 import { shortTitle } from './titles';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -444,7 +445,7 @@ export class PipelineService {
               type: 'error',
               message: `Maker failed on attempt ${attempt}: ${tail(made.summary, 300)}`,
             });
-            if (attempt >= maxAttempts)
+            if (attempt >= maxAttempts || isAgentTimeout(made.summary))
               throw new Error(`Maker failed: ${made.summary}`);
             continue;
           }

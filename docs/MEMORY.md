@@ -90,6 +90,18 @@ Phases 1 to 6 and #36 are done. Branch `gantry/ci-integration` is pushed and PR 
 verify (untested), the Waya AI gateway (untested). `.claude/settings.json` has local permission
 changes and is intentionally not committed.
 
+### Retry-loop check (2026-11-29)
+
+Local repo with a test that can never pass (`double(2)` must equal 5) and a vague request: attempt 1
+failed verify and the loop retried with the test output as feedback. Attempts 2 and 3 each hit the
+20-minute agent timeout and the run ended `failed: Maker failed: Timed out after 20 minutes`, no
+step left running. So the loop terminates cleanly, but a doomed task cost about 40 minutes. Fix:
+`agents/agent-timeout.ts` `isAgentTimeout`; the pipeline now fails the run at the first maker
+timeout instead of retrying it. Also seen: the maker's `bash` is not sandboxed to the worktree
+(it listed `~/.gantry` and searched `/` while stuck). Not fixed: needs OS-level sandboxing or a
+read-path deny list in the OpenCode agent config; add it to a later hardening phase.
+Test repos from this check were deleted.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
