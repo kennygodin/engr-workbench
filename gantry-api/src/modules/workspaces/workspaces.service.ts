@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -334,6 +335,55 @@ export class WorkspacesService {
     return true;
   }
 
+  /**
+   * Checks that a patch applies cleanly on top of `baseSha`, using a throwaway index so
+   * the worktree is not touched.
+   */
+  async checkPatch(worktree: string, baseSha: string, patch: string) {
+    const dir = await mkdtemp(join(tmpdir(), 'gantry-patch-'));
+    try {
+      const file = join(dir, 'change.patch');
+      await writeFile(file, withFinalNewline(patch));
+      const env = { GIT_INDEX_FILE: join(dir, 'index') };
+      await execOrThrow('git', ['-C', worktree, 'read-tree', baseSha], { env });
+      await execOrThrow(
+        'git',
+        ['-C', worktree, 'apply', '--cached', '--check', file],
+        { env },
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Makes the worktree branch hold exactly `baseSha` + `patch` as one commit, so what a
+   * person approved (possibly after editing) is what gets pushed.
+   */
+  async replaceWithPatch(
+    worktree: string,
+    baseSha: string,
+    patch: string,
+    message: string,
+  ) {
+    const dir = await mkdtemp(join(tmpdir(), 'gantry-patch-'));
+    try {
+      const file = join(dir, 'change.patch');
+      await writeFile(file, withFinalNewline(patch));
+      await this.git(worktree, ['reset', '-q', '--hard', baseSha]);
+      await this.git(worktree, ['clean', '-fdq']);
+      await this.git(worktree, [
+        'apply',
+        '--index',
+        '--whitespace=nowarn',
+        file,
+      ]);
+      return await this.commitAll(worktree, message);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
   async diff(worktree: string, baseSha: string) {
     const [stat, patch] = await Promise.all([
       this.git(worktree, ['diff', '--stat', baseSha, 'HEAD']),
@@ -415,4 +465,8 @@ function throttled(onLine: (line: string) => void) {
       onLine(text);
     }
   };
+}
+
+function withFinalNewline(text: string) {
+  return text.endsWith('\n') ? text : `${text}\n`;
 }

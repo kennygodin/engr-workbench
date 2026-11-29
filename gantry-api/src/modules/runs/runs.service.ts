@@ -25,6 +25,7 @@ import {
 import { RunStateService } from '../events';
 import { evaluateApproval } from '../identity';
 import { IdentityService } from '../identity';
+import { WorkspacesService } from '../workspaces';
 import { buildFunctionUpdatePrompt } from './function-update.prompt';
 import type {
   ApproveDto,
@@ -66,6 +67,7 @@ export class RunsService {
     private readonly state: RunStateService,
     private readonly activity: ActivityService,
     private readonly identity: IdentityService,
+    private readonly workspaces: WorkspacesService,
     @InjectQueue(QUEUES.PIPELINE) private readonly pipeline: Queue<RunJob>,
   ) {}
 
@@ -187,13 +189,27 @@ export class RunsService {
     return this.get(id);
   }
 
-  /** Human edits to the review diff are stamped and never touch the worktree. */
+  /** Human edits to the review diff are stamped and checked against the base; they reach the branch when the PR opens. */
   async editDiff(id: string, dto: EditDiffDto) {
     const run = await this.expectStatus(id, 'awaiting_change_approval');
     if (!canEditDiff(run.status))
       throw new ConflictException('The diff is no longer editable');
     const validation = validateDiffPatch(dto.diff);
     if (!validation.ok) throw new BadRequestException(validation.reason);
+    // It must apply to the base commit, or it can't be what gets pushed.
+    if (run.worktreePath && run.baseSha) {
+      try {
+        await this.workspaces.checkPatch(
+          run.worktreePath,
+          run.baseSha,
+          dto.diff,
+        );
+      } catch (error) {
+        throw new BadRequestException(
+          `The edited diff does not apply: ${error instanceof Error ? error.message.split('\n').slice(-2).join(' ') : String(error)}`,
+        );
+      }
+    }
     const actor = dto.actor?.trim() || 'user';
     await this.prisma.run.update({
       where: { id },

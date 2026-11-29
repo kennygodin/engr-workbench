@@ -73,4 +73,36 @@ describe('local repo source', () => {
     // The user's own checkout is untouched.
     expect(existsSync(join(source, 'b.txt'))).toBe(false);
   });
+
+  test('an edited patch replaces what the maker committed', async () => {
+    await service.syncClone(repo);
+    const tree = await service.createWorktree(repo, 'fedcba654321');
+    writeFileSync(join(tree.path, 'maker.txt'), 'from the maker');
+    await service.commitAll(tree.path, 'maker');
+    const edited = [
+      'diff --git a/a.txt b/a.txt',
+      '--- a/a.txt',
+      '+++ b/a.txt',
+      '@@ -1 +1 @@',
+      '-one',
+      '\\ No newline at end of file',
+      '+edited',
+      '\\ No newline at end of file',
+      '',
+    ].join('\n');
+    await service.checkPatch(tree.path, tree.baseSha, edited);
+    await expect(
+      service.checkPatch(
+        tree.path,
+        tree.baseSha,
+        edited.replace('-one', '-nope'),
+      ),
+    ).rejects.toThrow();
+
+    await service.replaceWithPatch(tree.path, tree.baseSha, edited, 'edited');
+    const { patch } = await service.diff(tree.path, tree.baseSha);
+    expect(patch).toContain('+edited');
+    expect(patch).not.toContain('maker.txt');
+    expect(existsSync(join(tree.path, 'maker.txt'))).toBe(false);
+  });
 });

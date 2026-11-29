@@ -90,6 +90,14 @@ Tests: `exec.test.ts`. Not covered: the abort watcher is only in the pipeline `g
 doesn't yet stop index/test/security jobs; `dev:worker` still uses `--watch` (#16). Next: #3 and
 #4 (diff edits reaching the PR; no deploy of the unmerged branch), then #25/#26.
 
+**AUDIT #3, #4 (2026-11-29):** an edited diff now reaches the PR. `editDiff` rejects a patch that
+doesn't apply to `baseSha` (`checkPatch`, throwaway index). `openPr` resets the worktree to
+`baseSha`, applies `run.diff` as one commit (`replaceWithPatch`), re-runs verify, and if tests
+fail returns the run to `awaiting_change_approval` with an error instead of pushing. `openPr`
+no longer deploys the unmerged branch: deployment happens after the merge (rollout policy, P13)
+or from the manual Deploy panel. Tests added to `workspaces.local.test.ts`. Not run end to end
+with a real edited diff. Next: #25/#26 (speed), then #16-#24 reliability leftovers.
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

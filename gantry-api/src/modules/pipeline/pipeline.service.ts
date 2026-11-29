@@ -3,7 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gantryConfig } from '../../config';
-import { abortContext, exec, tail } from '../../common/utils/exec';
+import { abortContext, tail } from '../../common/utils/exec';
 import type {
   AutoFixRun,
   Module,
@@ -64,7 +64,6 @@ type GenerationScope = {
 
 const MAX_DIFF_FOR_REVIEW = 60_000;
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
-const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
 class Cancelled extends Error {}
 
@@ -529,11 +528,34 @@ export class PipelineService {
   async openPr(runId: string) {
     await this.guard(runId, async (run) => {
       await this.state.setStatus(runId, 'opening_pr');
-      const step = await this.state.startStep(runId, 'pr');
       const plan = planSchema.parse(run.plan);
+      const worktree = run.worktreePath ?? '';
+      // A person edited the diff: the branch must hold exactly what they approved.
+      if (run.diffEditedAt && run.diff && run.baseSha) {
+        await this.events.emit(runId, {
+          type: 'log',
+          message: `Applying the diff edited by ${run.diffEditedBy ?? 'a reviewer'} to the branch`,
+        });
+        await this.workspaces.replaceWithPatch(
+          worktree,
+          run.baseSha,
+          run.diff,
+          `gantry: ${shortTitle(run.prompt)} (edited)`,
+        );
+        const verify = await this.verify(run, worktree, run.attempt + 1);
+        if (verify.passed === false) {
+          const message = `Tests fail on the edited diff (\`${verify.command}\`). Fix the edit and approve again.`;
+          await this.events.emit(runId, { type: 'error', message });
+          await this.state.setStatus(runId, 'awaiting_change_approval', {
+            error: message,
+          });
+          return;
+        }
+      }
+      const step = await this.state.startStep(runId, 'pr');
       const url = await this.workspaces.pushAndOpenPr(
         run.repo,
-        run.worktreePath ?? '',
+        worktree,
         run.branch ?? '',
         {
           title: shortTitle(run.prompt, 70),
@@ -557,64 +579,6 @@ export class PipelineService {
           error: null,
         });
       }
-      await this.deploy(run, run.worktreePath ?? '');
-    });
-  }
-
-  /** Runs the repo's deployCommand (if any) in the run's worktree and records the result on the repo. */
-  private async deploy(run: RunWithContext, worktree: string) {
-    const command = run.repo.deployCommand;
-    if (!command) return;
-    await this.security.assertDeployAllowed(run.repo.id);
-    const step = await this.state.startStep(run.id, 'deploy');
-    const log = (message: string) =>
-      void this.events.emit(run.id, { type: 'log', message });
-    log(`$ ${command}`);
-    const result = await this.workspaces.runShell(
-      worktree,
-      command,
-      log,
-      DEPLOY_TIMEOUT_MS,
-    );
-    const output = (result.stdout + result.stderr).trim();
-    const status = result.code === 0 ? 'ok' : 'failed';
-    const shaResult = await exec('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-    const actor = run.requestedBy || 'user';
-    const deployment = await this.prisma.deployment.create({
-      data: {
-        repoId: run.repo.id,
-        runId: run.id,
-        kind: 'deploy',
-        status,
-        command,
-        environment: run.repo.deployEnvironment,
-        sha: shaResult.code === 0 ? shaResult.stdout.trim() : null,
-        output: tail(output, 2_000),
-        actor,
-      },
-    });
-    await this.prisma.repo.update({
-      where: { id: run.repo.id },
-      data: {
-        lastDeployAt: new Date(),
-        lastDeployStatus: status,
-        lastDeployOutput: tail(output, 2_000),
-      },
-    });
-    await this.prisma.activityLog.create({
-      data: {
-        repoId: run.repo.id,
-        actor,
-        action: 'repo.deployed',
-        entityType: 'deployment',
-        entityId: deployment.id,
-        summary: `$ ${command.slice(0, 100)} → ${status}`,
-        after: { status, deploymentId: deployment.id },
-      },
-    });
-    await this.state.finishStep(run.id, step.id, {
-      ok: result.code === 0,
-      summary: `$ ${command.slice(0, 100)} ${result.code === 0 ? 'ok' : 'failed'}`,
     });
   }
 
