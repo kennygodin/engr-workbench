@@ -1,6 +1,3 @@
-import { useState } from "react";
-import { ConfirmAction } from "@/components/common/confirm-action";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   RiDownloadLine,
   RiErrorWarningLine,
@@ -12,7 +9,7 @@ import {
 } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { BranchSelect } from "@/components/branch-select";
+
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -22,17 +19,9 @@ import {
   RepoStatusBadge,
 } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
 import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
@@ -46,15 +35,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { AutonomyPanel } from "@/features/autonomy/components/autonomy-panel";
 import { AlertsPanel } from "@/features/alerts/components/alerts-panel";
-import { useActor } from "@/features/identity/actor";
-import { useAuthConfig } from "@/features/identity/api";
+
 import { useModules } from "@/features/modules/api";
 import { AuditPage } from "@/features/audit/pages/audit-page";
-import {
-  SecurityGateBadge,
-  SecurityGateBanner,
-} from "@/features/security/components/security-gate";
-import { useSecurityGate } from "@/features/security/api";
+import { SecurityGateBadge } from "@/features/security/components/security-gate";
+
 import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
@@ -63,20 +48,12 @@ import { RequirementsPanel } from "@/features/requirements/components/requiremen
 import { ApiRegistryPanel } from "@/features/api-registry/components/api-registry-panel";
 import { TestsPanel } from "@/features/tests/components/tests-panel";
 import { shortSha, timeAgo } from "@/lib/format";
-import type { Deployment, ModuleHealth, Repo } from "@/lib/types";
-import {
-  useDeployments,
-  useDeployRepo,
-  useReindexRepo,
-  useRollbackRepo,
-  useRepo,
-  useShareRepo,
-  useRepoBranches,
-  useSwitchBranch,
-  useUpdateRunConfig,
-  type RunConfig,
-} from "../api";
+import type { ModuleHealth } from "@/lib/types";
+import { useReindexRepo, useRepo, useShareRepo } from "../api";
 import { IndexProgress } from "../components/index-progress";
+import { DeployPanel } from "../components/deploy-panel";
+import { RunConfigForm } from "../components/run-config-form";
+import { BranchSwitcher } from "../components/branch-switcher";
 
 export function RepoDetailPage() {
   const { repoId = "" } = useParams();
@@ -344,395 +321,5 @@ export function RepoDetailPage() {
         </Tabs>
       </div>
     </>
-  );
-}
-
-/** Manual deploy, recorded rollouts and four-eyes rollbacks (P8/P10). */
-function DeployPanel({ repo }: { repo: Repo }) {
-  const deploy = useDeployRepo(repo.id);
-  const deployments = useDeployments(repo.id);
-  const rollback = useRollbackRepo(repo.id);
-  const gate = useSecurityGate(repo.id);
-  const { actor, role } = useActor();
-  // The override only exists when four-eyes is on; by default one signed-in person approves.
-  const authConfig = useAuthConfig().data;
-  const demoMode =
-    (authConfig?.demoMode ?? false) && (authConfig?.requireFourEyes ?? false);
-  const [override, setOverride] = useState(false);
-  const [reason, setReason] = useState("");
-  const status = repo.lastDeployStatus;
-  const needsReason = demoMode && override && reason.trim().length < 3;
-
-  const rollbackInput = () => ({
-    actor,
-    approvedBy: actor,
-    override: demoMode && override,
-    reason: reason.trim() || undefined,
-  });
-
-  return (
-    <div className="flex max-w-2xl flex-col gap-4">
-      <SecurityGateBanner repoId={repo.id} />
-      <Card>
-        <CardHeader>
-          <CardTitle>Deploy</CardTitle>
-          <CardDescription>
-            Runs the deploy command from the repo&apos;s clone and records the
-            result. Set the command under &quot;Run config&quot;.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <code className="text-xs break-all">
-            {repo.deployCommand ?? "No deploy command configured"}
-          </code>
-          <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            {status ? (
-              <>
-                <Badge
-                  variant={
-                    status === "ok"
-                      ? "default"
-                      : status === "running"
-                        ? "warning"
-                        : "destructive"
-                  }
-                >
-                  {status}
-                </Badge>
-                {repo.deployEnvironment && (
-                  <Badge variant="outline">{repo.deployEnvironment}</Badge>
-                )}
-                {repo.lastDeployAt && <span>{timeAgo(repo.lastDeployAt)}</span>}
-              </>
-            ) : (
-              <span>Never deployed</span>
-            )}
-          </div>
-          {repo.lastDeployOutput && (
-            <pre className="bg-muted text-3xs max-h-48 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
-              {repo.lastDeployOutput}
-            </pre>
-          )}
-          <ConfirmAction
-            trigger={
-              <Button
-                className="self-start"
-                disabled={
-                  !repo.deployCommand ||
-                  deploy.isPending ||
-                  gate.data?.allowed === false
-                }
-              >
-                {deploy.isPending ? <Spinner /> : null}
-                Deploy now
-              </Button>
-            }
-            title="Deploy now?"
-            description="This runs the configured deploy command on the current build."
-            confirmLabel="Deploy"
-            onConfirm={() =>
-              deploy.mutate(
-                { actor },
-                {
-                  onSuccess: () => toast.success("Deploy started"),
-                  onError: (error) => toast.error(error.message),
-                },
-              )
-            }
-          />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Deployment history</CardTitle>
-          <CardDescription>
-            Every rollout is recorded with its SHA and actor. Roll back a
-            successful deployment with the configured command; the approver must
-            be a different identity unless an override is recorded.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <span>Rollback command:</span>
-            <code className="break-all">
-              {repo.rollbackCommand ?? "Not configured under Run config"}
-            </code>
-          </div>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <span>
-              Approving as <strong className="text-foreground">{actor}</strong>{" "}
-              ({role})
-            </span>
-            {demoMode && (
-              <label className="flex items-center gap-1">
-                <Checkbox
-                  checked={override}
-                  onCheckedChange={(checked) => setOverride(checked)}
-                />
-                Override four-eyes
-              </label>
-            )}
-            {demoMode && override && (
-              <Input
-                aria-label="Override reason"
-                className="h-7 w-52"
-                placeholder="Reason for override"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            )}
-          </div>
-          {deployments.data?.length ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>Kind</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>SHA</TableHead>
-                  <TableHead>By</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {deployments.data.map((item: Deployment) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="whitespace-nowrap">
-                      {timeAgo(item.createdAt)}
-                    </TableCell>
-                    <TableCell>{item.kind}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={item.status === "ok" ? "default" : "outline"}
-                      >
-                        {item.status}
-                      </Badge>
-                      {item.override && (
-                        <Badge variant="warning">override</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {shortSha(item.sha)}
-                    </TableCell>
-                    <TableCell>{item.actor}</TableCell>
-                    <TableCell>
-                      {item.kind === "deploy" &&
-                        item.status === "ok" &&
-                        !item.rolledBackAt && (
-                          <ConfirmAction
-                            trigger={
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={
-                                  !repo.rollbackCommand ||
-                                  rollback.isPending ||
-                                  needsReason ||
-                                  gate.data?.allowed === false
-                                }
-                              >
-                                Roll back
-                              </Button>
-                            }
-                            title="Roll back this deployment?"
-                            description="This runs the rollback command and marks the deployment as rolled back."
-                            confirmLabel="Roll back"
-                            destructive
-                            onConfirm={() =>
-                              rollback.mutate(
-                                {
-                                  deploymentId: item.id,
-                                  input: rollbackInput(),
-                                },
-                                {
-                                  onSuccess: () =>
-                                    toast.success("Rollback started"),
-                                  onError: (error) =>
-                                    toast.error(error.message),
-                                },
-                              )
-                            }
-                          />
-                        )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              No deployments recorded yet.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function RunConfigForm({ repo }: { repo: Repo }) {
-  const update = useUpdateRunConfig(repo.id);
-  const [config, setConfig] = useState<RunConfig>({
-    installCommand: repo.installCommand,
-    buildCommand: repo.buildCommand,
-    testCommand: repo.testCommand,
-    deployCommand: repo.deployCommand,
-    deployEnvironment: repo.deployEnvironment,
-    rollbackCommand: repo.rollbackCommand,
-    previewCommand: repo.previewCommand,
-    previewPort: repo.previewPort,
-    runtimeCheckUrl: repo.runtimeCheckUrl,
-    runtimeCheckEnabled: repo.runtimeCheckEnabled,
-  });
-  const field = (
-    key: Exclude<keyof RunConfig, "previewPort" | "runtimeCheckEnabled">,
-    label: string,
-    hint: string,
-  ) => (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={key}>{label}</Label>
-      <Input
-        id={key}
-        className="font-mono"
-        value={config[key] ?? ""}
-        placeholder="Not set"
-        onChange={(event) =>
-          setConfig({ ...config, [key]: event.target.value || null })
-        }
-      />
-      <span className="text-muted-foreground text-2xs">{hint}</span>
-    </div>
-  );
-
-  return (
-    <form
-      className="flex max-w-xl flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        update.mutate(config, {
-          onSuccess: () => toast.success("Run config saved"),
-          onError: (error) => toast.error(error.message),
-        });
-      }}
-    >
-      <p className="text-muted-foreground text-xs">
-        Detected by the indexer. Gantry runs these in each change's worktree to
-        verify it before you review.
-      </p>
-      {field("installCommand", "Install", "Runs first, e.g. bun install")}
-      {field("buildCommand", "Build", "Used when there is no test command")}
-      {field(
-        "testCommand",
-        "Test",
-        "Must exit 0 for a change to pass verification",
-      )}
-      {field(
-        "deployCommand",
-        "Deploy command",
-        "Runs after the PR is opened, e.g. gh api repos/:owner/:repo/deployments",
-      )}
-      {field(
-        "deployEnvironment",
-        "Deploy environment",
-        "e.g. production or staging, recorded with the deploy",
-      )}
-      {field(
-        "rollbackCommand",
-        "Rollback command",
-        "Reverses a deploy; $GANTRY_SHA is the target, $GANTRY_PREVIOUS_SHA the current commit",
-      )}
-      {field(
-        "previewCommand",
-        "Preview command",
-        "Serves a change worktree, e.g. npm run dev -- --host 0.0.0.0; $PORT is set",
-      )}
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="previewPort">Preview port</Label>
-        <Input
-          id="previewPort"
-          className="font-mono"
-          value={config.previewPort ?? ""}
-          placeholder="Auto"
-          onChange={(event) =>
-            setConfig({
-              ...config,
-              previewPort: event.target.value
-                ? Number(event.target.value)
-                : null,
-            })
-          }
-        />
-        <span className="text-muted-foreground text-2xs">
-          Optional fixed port; leave blank to pick a free one
-        </span>
-      </div>
-      {field(
-        "runtimeCheckUrl",
-        "Runtime check URL",
-        "Checked live; defaults to healthCheckUrl when blank",
-      )}
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id="runtimeCheckEnabled"
-
-          checked={config.runtimeCheckEnabled}
-          onCheckedChange={(checked) =>
-            setConfig({ ...config, runtimeCheckEnabled: checked })
-          }
-        />
-        <Label htmlFor="runtimeCheckEnabled">
-          Enable scheduled runtime checks
-        </Label>
-      </div>
-      <div>
-        <Button type="submit" disabled={update.isPending}>
-          {update.isPending && <Spinner />}
-          Save
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/** Change the branch Gantry works on. Switching re-indexes the repo on the new branch. */
-function BranchSwitcher({
-  repoId,
-  current,
-}: {
-  repoId: string;
-  current: string;
-}) {
-  const branches = useRepoBranches(repoId);
-  const switchBranch = useSwitchBranch(repoId);
-  const [picked, setPicked] = useState<string | null>(null);
-  const value = picked ?? current;
-  return (
-    <span className="flex items-center gap-1.5">
-      <BranchSelect
-        value={value}
-        branches={branches.data?.branches}
-        loading={branches.isPending}
-        onChange={setPicked}
-        disabled={switchBranch.isPending}
-      />
-      {value !== current && (
-        <Button
-          size="xs"
-          disabled={switchBranch.isPending}
-          onClick={() =>
-            switchBranch.mutate(value, {
-              onSuccess: () => {
-                setPicked(null);
-                toast.success(`Re-indexing on ${value}`);
-              },
-              onError: (error) => toast.error(error.message),
-            })
-          }
-        >
-          Switch and re-index
-        </Button>
-      )}
-    </span>
   );
 }

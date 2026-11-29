@@ -84,8 +84,19 @@ Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
-- **Phase 7, structure:** #36 (split oversized page files), #43 (several branches per repo,
-  only if needed).
+- **Phase 7, structure:** #36 done 2026-11-29 (below). #43 (several branches per repo) stays
+  deferred unless per-branch catalogs are needed.
+
+### AUDIT #36 done (2026-11-29): oversized page files split
+
+Pure moves, no behaviour change. `module-detail-page.tsx` 1263 → 266 lines, with
+`modules/components/` `stories-panel`, `versions-panel`, `editable-feature`, `module-tests-panel`,
+`request-change-card` and `modules/actor.ts`. `repo-detail-page.tsx` 738 → 325 with
+`repos/components/` `deploy-panel`, `run-config-form`, `branch-switcher`.
+`requirements-panel.tsx` 728 → 39: `requirements-section` (417), `documents-section` (333) and a
+`use-generation-redirect` hook. Typecheck, build and prettier pass; opened in a browser: module
+tabs (features, versions, test cases), repo Requirements, Deploy and Run config tabs, no console
+errors.
 
 ### Agent architecture (2026-11-29 refactor)
 
