@@ -5,6 +5,20 @@
 
 ## 0. Resume here (fresh session)
 
+### Phase 3 done (2026-11-29): single-human approval
+
+Default: the AI maker and checker do the work and ONE signed-in person approves; the requester
+may approve their own change, and any role may act (only user management needs an admin).
+`REQUIRE_FOUR_EYES=true` restores the old rules (distinct approver, checker/admin role, admin-only
+rollback/merge/rollout policy, audited override when `AUTH_DEMO_MODE=true`). The switch is
+`approvalSettings` in `identity/approval-policy.ts`, set once at boot by `configureApprovals` in
+`main.ts` and `worker.ts`; `evaluateApproval`, `authorizeRoute` and `checkOverrideAllowed` accept
+`requireFourEyes` to override it (tests use `withFourEyes()`). `/auth/config` returns
+`requireFourEyes`; the web hides the override UI unless four-eyes and demo mode are both on.
+Phase 2 is complete except #40 (b)(e)(f) and #42. Next: phase 4 (UI consistency: shadcn
+`Select` replacing native selects, starting with `components/branch-select.tsx`), then phase 5
+(end-to-end check per repo type).
+
 ### Agent architecture (2026-11-29 refactor)
 
 The pipeline only sees `AGENT_ADAPTER`, a `ResilientAgent` (`agents/resilient-agent.ts`: bad-JSON

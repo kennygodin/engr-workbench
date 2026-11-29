@@ -11,6 +11,8 @@ export type SessionUser = {
 
 export type AuthConfig = {
   demoMode: boolean;
+  /** Optional: approvers must differ from the requester and hold the right role. */
+  requireFourEyes: boolean;
 };
 
 export type UserRow = {

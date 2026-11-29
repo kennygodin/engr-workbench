@@ -5,6 +5,7 @@
  */
 
 import {
+  approvalSettings,
   HUMAN_ROLES,
   normalizeRole,
   type HumanRole,
@@ -90,6 +91,8 @@ export function authorizeRoute(input: {
   method: string;
   path: string;
   role: HumanRole;
+  /** Off by default: every signed-in person may act; only user management needs an admin. */
+  requireFourEyes?: boolean;
 }): RouteDecision {
   const method = input.method.toUpperCase();
   const route = routeOf(input.path);
@@ -101,6 +104,9 @@ export function authorizeRoute(input: {
     };
   }
   if (READ_METHODS.has(method)) return { allowed: true };
+  if (!(input.requireFourEyes ?? approvalSettings.requireFourEyes)) {
+    return { allowed: true };
+  }
 
   if (input.role === 'checker') {
     return RUN_APPROVAL.test(route)
@@ -129,7 +135,11 @@ export function authorizeRoute(input: {
 export function checkOverrideAllowed(input: {
   override?: unknown;
   demoMode: boolean;
+  requireFourEyes?: boolean;
 }): RouteDecision {
+  // Without four-eyes there is nothing to override.
+  if (!(input.requireFourEyes ?? approvalSettings.requireFourEyes))
+    return { allowed: true };
   if (input.override !== true || input.demoMode) return { allowed: true };
   return {
     allowed: false,

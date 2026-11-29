@@ -6,6 +6,9 @@ import {
   type AutoRollbackInput,
   type RolloutInput,
 } from './rollout-policy';
+import { withFourEyes } from '../identity/four-eyes.test-util';
+
+withFourEyes();
 
 const green: RolloutInput = {
   enabled: true,

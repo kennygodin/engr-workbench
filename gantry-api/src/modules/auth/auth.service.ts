@@ -37,6 +37,10 @@ export class AuthService implements OnModuleInit {
     private readonly config: ConfigService,
   ) {}
 
+  get requireFourEyes(): boolean {
+    return this.config.get<boolean>('gantry.requireFourEyes') === true;
+  }
+
   get demoMode(): boolean {
     return this.config.get<boolean>('gantry.authDemoMode') === true;
   }

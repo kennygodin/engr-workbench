@@ -41,6 +41,8 @@ export const gantryConfig = registerAs('gantry', () => {
     },
     slackWebhookUrl: process.env.SLACK_WEBHOOK_URL,
     /** P19: only this flag allows the audited four-eyes override. */
+    /** Optional four-eyes: distinct, role-checked approvers. Off by default: one signed-in person approves. */
+    requireFourEyes: process.env.REQUIRE_FOUR_EYES === 'true',
     authDemoMode: process.env.AUTH_DEMO_MODE === 'true',
     securityGateMinSeverity:
       process.env.SECURITY_GATE_MIN_SEVERITY ?? 'critical',

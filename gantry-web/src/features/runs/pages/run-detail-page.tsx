@@ -333,7 +333,10 @@ function ActionBar({ run }: { run: Run }) {
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const { actor, role } = useActor();
-  const demoMode = useAuthConfig().data?.demoMode ?? false;
+  // The override only exists when four-eyes is on; by default one signed-in person approves.
+  const authConfig = useAuthConfig().data;
+  const demoMode =
+    (authConfig?.demoMode ?? false) && (authConfig?.requireFourEyes ?? false);
   const rollout = useRollout(run.repoId);
   const merge = useMergeRun();
   const onError = (error: Error) => toast.error(error.message);

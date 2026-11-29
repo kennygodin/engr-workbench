@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useAuthConfig } from "@/features/identity/api";
 import { toast } from "sonner";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +46,7 @@ function draftFrom(repo: Repo): RolloutPolicyInput {
 
 /** Configure and inspect automated rollouts for one repo (P13). */
 export function RolloutPanel({ repo }: { repo: Repo }) {
+  const fourEyes = useAuthConfig().data?.requireFourEyes ?? false;
   const status = useRollout(repo.id);
   const save = useUpdateRolloutPolicy(repo.id);
   const check = useCheckHealth(repo.id);
@@ -83,9 +85,11 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
           <CardTitle>Automated rollout policy</CardTitle>
           <CardDescription>
             Once a green run&apos;s PR is recorded as merged, Gantry deploys to
-            the chosen environment. The recorded checker/admin approver must be
-            a different person from the maker, and the security and health gates
-            must be open. A failed health check can reverse the last deploy.
+            the chosen environment.
+            {fourEyes
+              ? " The recorded checker/admin approver must be a different person from the maker, and the security and health gates must be open."
+              : " The recorded approver is the person who signs off, and the security and health gates must be open."}{" "}
+            A failed health check can reverse the last deploy.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">

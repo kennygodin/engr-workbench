@@ -362,7 +362,10 @@ function DeployPanel({ repo }: { repo: Repo }) {
   const rollback = useRollbackRepo(repo.id);
   const gate = useSecurityGate(repo.id);
   const { actor, role } = useActor();
-  const demoMode = useAuthConfig().data?.demoMode ?? false;
+  // The override only exists when four-eyes is on; by default one signed-in person approves.
+  const authConfig = useAuthConfig().data;
+  const demoMode =
+    (authConfig?.demoMode ?? false) && (authConfig?.requireFourEyes ?? false);
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const status = repo.lastDeployStatus;
