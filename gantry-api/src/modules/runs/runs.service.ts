@@ -34,6 +34,7 @@ import type {
   EditPlanDto,
   FunctionUpdateDto,
 } from './runs.dto';
+import { resumesAtPr } from './resume-policy';
 
 /** Everything a person may still cancel: anything not finished with a PR or already done. */
 const ACTIVE_OR_WAITING: RunStatus[] = [
@@ -72,21 +73,6 @@ const ACTIVE: RunStatus[] = [
   'verifying',
   'opening_pr',
 ];
-
-/** A failed run whose change was approved and whose branch and worktree still exist. */
-export function resumesAtPr(run: {
-  changeApprovedAt: Date | null;
-  branch: string | null;
-  worktreePath: string | null;
-  verifyPassed: boolean | null;
-}) {
-  return Boolean(
-    run.changeApprovedAt &&
-    run.branch &&
-    run.worktreePath &&
-    run.verifyPassed !== false,
-  );
-}
 
 @Injectable()
 export class RunsService {

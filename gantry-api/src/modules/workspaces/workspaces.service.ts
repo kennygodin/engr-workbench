@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { gantryConfig } from '../../config';
+import { gantryConfig } from '../../config/gantry.config';
 import { exec, execOrThrow, type ExecResult } from '../../common/utils/exec';
 import { retryTransient } from '../../common/utils/retry';
 

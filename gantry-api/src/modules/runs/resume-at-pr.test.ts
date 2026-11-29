@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { resumesAtPr } from './runs.service';
+import { resumesAtPr } from './resume-policy';
 
 const base = {
   changeApprovedAt: new Date(),
