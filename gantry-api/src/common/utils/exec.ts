@@ -1,10 +1,56 @@
 import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
-export type ExecResult = { code: number; stdout: string; stderr: string };
+export type ExecResult = {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** Killed because timeoutMs passed. */
+  timedOut?: boolean;
+  /** Killed because the abort signal fired (a cancelled run). */
+  aborted?: boolean;
+};
+
+/**
+ * Work started inside `abortContext.run(signal, …)` has every exec() in it killed when the
+ * signal fires, without threading a signal through each call (used to stop cancelled runs).
+ */
+export const abortContext = new AsyncLocalStorage<AbortSignal>();
+
+/** Children still running, so a worker shutdown can take them down with it. */
+const running = new Set<number>();
+
+function killGroup(pid: number | undefined, signal: NodeJS.Signals) {
+  if (!pid) return;
+  try {
+    // Negative pid = the whole process group (npm, jest, opencode and their children).
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+process.once('exit', () => {
+  for (const pid of running) killGroup(pid, 'SIGKILL');
+});
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    for (const pid of running) killGroup(pid, 'SIGKILL');
+    // Children run in their own group, so Ctrl-C no longer reaches them on its own. If
+    // nothing else handles the signal, restore the default (exit) behaviour.
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  });
+}
 
 export type ExecOptions = {
   cwd?: string;
   timeoutMs?: number;
+  /** Defaults to the signal of the surrounding abortContext, if any. */
+  signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   /** Called with each output line as it arrives, for live logs. */
   onLine?: (line: string, stream: 'stdout' | 'stderr') => void;
@@ -26,7 +72,24 @@ export function exec(
         ...options.env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Its own process group, so a timeout or cancel can kill the children too.
+      detached: true,
     });
+    if (child.pid) running.add(child.pid);
+    let timedOut = false;
+    let aborted = false;
+    const stop = () => {
+      killGroup(child.pid, 'SIGTERM');
+      // A stuck process can ignore SIGTERM; make sure it dies.
+      setTimeout(() => killGroup(child.pid, 'SIGKILL'), 5000).unref();
+    };
+    const signal = options.signal ?? abortContext.getStore();
+    const onAbort = () => {
+      aborted = true;
+      stop();
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     let stdout = '';
     let stderr = '';
     const buffers = { stdout: '', stderr: '' };
@@ -47,23 +110,27 @@ export function exec(
 
     const timer = options.timeoutMs
       ? setTimeout(() => {
-          child.kill('SIGTERM');
-          // A stuck process can ignore SIGTERM; make sure it dies.
-          setTimeout(() => child.kill('SIGKILL'), 5000).unref();
+          timedOut = true;
+          stop();
         }, options.timeoutMs)
       : undefined;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (child.pid) running.delete(child.pid);
+    };
 
     child.on('error', (error) => {
-      clearTimeout(timer);
+      cleanup();
       reject(error);
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      cleanup();
       if (options.onLine) {
         if (buffers.stdout) options.onLine(buffers.stdout, 'stdout');
         if (buffers.stderr) options.onLine(buffers.stderr, 'stderr');
       }
-      resolvePromise({ code: code ?? 1, stdout, stderr });
+      resolvePromise({ code: code ?? 1, stdout, stderr, timedOut, aborted });
     });
   });
 }

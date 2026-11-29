@@ -78,6 +78,18 @@ checker gets one extra try. The 20-minute timeout is still not retried. Test:
 `opencode.adapter.test.ts`. Next in AUDIT order: #5, #6, #15 together (shared abort path),
 then #3 and #4, then #25/#26 (speed).
 
+**AUDIT #5, #6, #15 (2026-11-29):** `exec()` runs each child in its own process group, kills the
+whole group on timeout (SIGTERM, then SIGKILL after 5 s) and reports `timedOut`/`aborted`; the
+worker kills live children on exit/SIGINT/SIGTERM. `abortContext` (AsyncLocalStorage) lets a
+job abort every exec inside it: `PipelineService.guard` polls the DB every 2 s and aborts when a
+run is cancelled, so the agent, install and tests stop at once (the adapter doesn't retry an
+aborted run). Status changes are atomic: `RunStateService.claim/setStatusIf` do a conditional
+`updateMany`; approve plan/change, revise, retry and cancel claim the run first (loser gets
+409), and plan/generate/execute finish with `setStatusIf` so they can't overwrite `cancelled`.
+Tests: `exec.test.ts`. Not covered: the abort watcher is only in the pipeline `guard`, so cancel
+doesn't yet stop index/test/security jobs; `dev:worker` still uses `--watch` (#16). Next: #3 and
+#4 (diff edits reaching the PR; no deploy of the unmerged branch), then #25/#26.
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

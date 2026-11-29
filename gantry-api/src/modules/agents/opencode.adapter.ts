@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { ExecResult } from '../../common/utils/exec';
-import { exec } from '../../common/utils/exec';
+import { abortContext, exec } from '../../common/utils/exec';
 import { gantryConfig } from '../../config';
 import {
   type AgentAdapter,
@@ -32,6 +32,8 @@ export class OpenCodeAdapter implements AgentAdapter {
     for (;;) {
       const { result, retry } = await this.runOnce(input, prompt);
       if (result.ok) return result;
+      // A cancelled run must not be retried.
+      if (abortContext.getStore()?.aborted) return result;
       if (retry && parseRetries < MAX_PARSE_RETRIES) {
         // The model answered but not in the schema: say what was wrong and ask again.
         parseRetries++;
@@ -59,7 +61,6 @@ export class OpenCodeAdapter implements AgentAdapter {
     input: AgentRunInput,
     prompt: string,
   ): Promise<{ result: AgentRunResult; retry?: string }> {
-    const started = Date.now();
     let text = '';
     let lastText = '';
     // JSON the agent wrote to files: some models "save" the answer instead of replying.
@@ -150,8 +151,9 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
 
     if (result.code !== 0) {
-      const reason =
-        Date.now() - started >= this.config.agentTimeoutMs - 5000
+      const reason = result.aborted
+        ? 'Cancelled'
+        : result.timedOut
           ? `Timed out after ${Math.round(this.config.agentTimeoutMs / 60000)} minutes`
           : (
               result.stderr.trim() ||

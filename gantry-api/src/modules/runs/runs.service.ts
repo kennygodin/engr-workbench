@@ -34,6 +34,21 @@ import type {
   FunctionUpdateDto,
 } from './runs.dto';
 
+/** Everything a person may still cancel: anything not finished with a PR or already done. */
+const ACTIVE_OR_WAITING: RunStatus[] = [
+  'queued',
+  'indexing',
+  'generating',
+  'planning',
+  'awaiting_plan_approval',
+  'making',
+  'checking',
+  'verifying',
+  'awaiting_change_approval',
+  'opening_pr',
+  'failed',
+];
+
 const ACTIVE: RunStatus[] = [
   'queued',
   'indexing',
@@ -204,6 +219,7 @@ export class RunsService {
   async approvePlan(id: string, dto: ApproveDto) {
     const run = await this.expectStatus(id, 'awaiting_plan_approval');
     const approver = await this.authorize(id, run.repoId, run.requestedBy, dto);
+    await this.claimOrConflict(id, 'awaiting_plan_approval');
     await this.activity.log({
       repoId: run.repoId,
       actor: approver.name,
@@ -225,6 +241,7 @@ export class RunsService {
   /** Sends the plan back to the planner with the person's feedback. */
   async revisePlan(id: string, feedback: string) {
     await this.expectStatus(id, 'awaiting_plan_approval');
+    await this.claimOrConflict(id, 'awaiting_plan_approval');
     await this.state.setStatus(id, 'queued', { planFeedback: feedback });
     await this.enqueue(id, PIPELINE_JOBS.PLAN);
     return this.get(id);
@@ -254,6 +271,7 @@ export class RunsService {
       });
       if (!decision.allowed) throw new ForbiddenException(decision.reason);
     }
+    await this.claimOrConflict(id, 'awaiting_change_approval');
     await this.activity.log({
       repoId: run.repoId,
       actor: approver.name,
@@ -283,6 +301,12 @@ export class RunsService {
     if (['pr_opened', 'completed', 'cancelled'].includes(run.status)) {
       throw new ConflictException(`Run is already ${run.status}`);
     }
+    const cancelled = await this.state.claim(
+      id,
+      ACTIVE_OR_WAITING,
+      'cancelled',
+    );
+    if (!cancelled) throw new ConflictException('Run already finished');
     await this.state.setStatus(id, 'cancelled');
     return this.get(id);
   }
@@ -292,6 +316,7 @@ export class RunsService {
     const run = await this.expectStatus(id, 'failed');
     if (run.kind !== 'change')
       throw new ConflictException('Only change runs can be retried here');
+    await this.claimOrConflict(id, 'failed');
     await this.state.setStatus(id, 'queued', { error: null, attempt: 0 });
     await this.enqueue(
       id,
@@ -341,6 +366,12 @@ export class RunsService {
       throw new ConflictException(`Run is ${run.status}, expected ${status}`);
     }
     return run;
+  }
+
+  /** Takes the run out of `status` atomically; the loser of a double click gets a conflict. */
+  private async claimOrConflict(id: string, status: RunStatus) {
+    if (!(await this.state.claim(id, [status], 'queued')))
+      throw new ConflictException(`Run is no longer ${status}`);
   }
 
   private enqueue(runId: string, job: string) {

@@ -3,7 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gantryConfig } from '../../config';
-import { exec, tail } from '../../common/utils/exec';
+import { abortContext, exec, tail } from '../../common/utils/exec';
 import type {
   AutoFixRun,
   Module,
@@ -127,9 +127,13 @@ export class PipelineService {
         output: parsed.data,
         costUsd: result.costUsd,
       });
-      await this.state.setStatus(runId, 'awaiting_plan_approval', {
-        plan: parsed.data,
-      });
+      // Not if the run was cancelled while the planner was working.
+      await this.state.setStatusIf(
+        runId,
+        ['planning'],
+        'awaiting_plan_approval',
+        { plan: parsed.data },
+      );
     });
   }
 
@@ -313,7 +317,7 @@ export class PipelineService {
           documents: documents.length,
         }),
       });
-      await this.state.setStatus(runId, 'completed');
+      await this.state.setStatusIf(runId, ['generating'], 'completed');
     });
   }
 
@@ -492,7 +496,11 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
             });
           }
-          await this.state.setStatus(runId, 'awaiting_change_approval');
+          await this.state.setStatusIf(
+            runId,
+            ['verifying', 'making', 'checking'],
+            'awaiting_change_approval',
+          );
           return;
         }
 
@@ -788,10 +796,19 @@ export class PipelineService {
       },
     });
     if (!run || run.status === 'cancelled') return;
+    // A cancel is a database write from another process, so watch for it and kill whatever
+    // this job is running (agent, install, tests) instead of waiting for the next check.
+    const abort = new AbortController();
+    const watcher = setInterval(() => {
+      void this.state
+        .isCancelled(runId)
+        .then((cancelled) => cancelled && abort.abort())
+        .catch(() => undefined);
+    }, 2000);
     try {
-      await work(run);
+      await abortContext.run(abort.signal, () => work(run));
     } catch (error) {
-      if (error instanceof Cancelled) {
+      if (error instanceof Cancelled || abort.signal.aborted) {
         await this.events.emit(runId, {
           type: 'log',
           message: 'Run cancelled',
@@ -799,9 +816,12 @@ export class PipelineService {
         return;
       }
       const message = error instanceof Error ? error.message : String(error);
+      if (await this.state.isCancelled(runId)) return;
       this.logger.error(`Run ${runId} failed: ${message}`);
       await this.events.emit(runId, { type: 'error', message });
       await this.state.setStatus(runId, 'failed', { error: message });
+    } finally {
+      clearInterval(watcher);
     }
   }
 
