@@ -27,17 +27,32 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   async run(input: AgentRunInput): Promise<AgentRunResult> {
     let prompt = input.prompt;
-    let result: AgentRunResult | undefined;
-    let retry: string | undefined;
-    // One retry: append the parse error and ask again for valid JSON.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const run = await this.runOnce(input, prompt);
-      result = run.result;
-      retry = run.retry;
-      if (result.ok || !retry) break;
-      prompt = `${input.prompt}\n\nYour previous response was not valid JSON matching the schema. ${retry}. Return only a JSON object that matches the schema.`;
+    let parseRetries = 0;
+    let transientRetries = 0;
+    for (;;) {
+      const { result, retry } = await this.runOnce(input, prompt);
+      if (result.ok) return result;
+      if (retry && parseRetries < MAX_PARSE_RETRIES) {
+        // The model answered but not in the schema: say what was wrong and ask again.
+        parseRetries++;
+        prompt = `${input.prompt}\n\nYour previous response was not valid JSON matching the schema. ${retry}. Return only a JSON object that matches the schema.`;
+        continue;
+      }
+      if (
+        !retry &&
+        transientRetries < TRANSIENT_BACKOFF_MS.length &&
+        isTransientError(result.error ?? result.summary)
+      ) {
+        // Free models rate-limit and drop connections: wait, then run the same task again.
+        const delay = TRANSIENT_BACKOFF_MS[transientRetries++];
+        const message = `Model unavailable (${(result.error ?? '').split('\n')[0].slice(0, 120)}). Retrying in ${Math.round(delay / 1000)}s (${transientRetries}/${TRANSIENT_BACKOFF_MS.length}).`;
+        this.logger.warn(`${input.role}: ${message}`);
+        input.onEvent({ type: 'text', message });
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        continue;
+      }
+      return result;
     }
-    return result as AgentRunResult;
   }
 
   private async runOnce(
@@ -204,6 +219,18 @@ export class OpenCodeAdapter implements AgentAdapter {
         return this.config.agentModelAudit;
     }
   }
+}
+
+const MAX_PARSE_RETRIES = 2;
+/** Waits before each retry of a transient model failure. */
+const TRANSIENT_BACKOFF_MS = [10_000, 30_000, 60_000];
+
+/** Rate limits, overload and dropped connections: worth retrying. A timeout is not (it already cost 20 minutes). */
+export function isTransientError(message: string | undefined): boolean {
+  if (!message || /timed out after/i.test(message)) return false;
+  return /\b429\b|rate.?limit|too many requests|overload|\b50[0234]\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network|temporarily|unavailable|quota/i.test(
+    message,
+  );
 }
 
 /**

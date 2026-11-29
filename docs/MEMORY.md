@@ -70,6 +70,14 @@ shows it as text). Test: `workspaces.local.test.ts` (real git). Known limit: for
 folder, a branch that exists only locally (never pushed) fails the first sync fetch. Web: "Local
 folder" tab in the connect dialog. Next: #13 (free-model failures).
 
+**AUDIT #13 (2026-11-29):** `opencode.adapter.ts` retries transient model failures (429, rate
+limit, overload, 5xx, dropped connections; not timeouts) after 10 s / 30 s / 60 s, with a log
+line per retry, and bad-JSON output twice (was once). In the pipeline a maker failure now costs
+one attempt (feedback tells the next attempt to continue) instead of failing the run, and the
+checker gets one extra try. The 20-minute timeout is still not retried. Test:
+`opencode.adapter.test.ts`. Next in AUDIT order: #5, #6, #15 together (shared abort path),
+then #3 and #4, then #25/#26 (speed).
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

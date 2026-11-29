@@ -422,7 +422,17 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
             });
           }
-          if (!made.ok) throw new Error(`Maker failed: ${made.summary}`);
+          if (!made.ok) {
+            // A model failure (after the adapter's own retries) costs one attempt, not the run.
+            feedback = `The previous attempt crashed before finishing: ${tail(made.summary, 500)}. Continue implementing the plan; check what is already done in the files first.`;
+            void this.events.emit(runId, {
+              type: 'error',
+              message: `Maker failed on attempt ${attempt}: ${tail(made.summary, 300)}`,
+            });
+            if (attempt >= maxAttempts)
+              throw new Error(`Maker failed: ${made.summary}`);
+            continue;
+          }
           if (!patch) {
             feedback = 'You did not change any files. Implement the plan.';
             continue;
@@ -434,15 +444,18 @@ export class PipelineService {
 
           // Checker
           await this.state.setStatus(runId, 'checking');
-          const verdict = await this.check(
-            run,
-            plan,
-            module,
-            worktree,
-            stat,
-            patch,
-            attempt,
-          );
+          // The adapter already retries bad output and rate limits; one more try covers a
+          // run of bad luck without sending the same diff back to the maker.
+          const runCheck = () =>
+            this.check(run, plan, module, worktree, stat, patch, attempt);
+          const verdict = await runCheck().catch(async (error: unknown) => {
+            await this.throwIfCancelled(runId);
+            void this.events.emit(runId, {
+              type: 'error',
+              message: `Checker failed, trying once more: ${error instanceof Error ? error.message : String(error)}`,
+            });
+            return runCheck();
+          });
           checkerApproved = verdict.verdict === 'approve';
           if (budget) {
             budget.turns += verdict.numTurns;
