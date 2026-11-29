@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { gantryConfig } from '../../config';
 import { exec, tail } from '../../common/utils/exec';
 import type {
@@ -675,11 +677,14 @@ export class PipelineService {
       });
 
     let output = '';
-    if (run.repo.installCommand) {
-      log(`$ ${run.repo.installCommand}`);
+    // A fresh worktree has no node_modules; guess the install from the lockfile when none is set.
+    const installCommand =
+      run.repo.installCommand ?? guessNodeInstall(worktree);
+    if (installCommand) {
+      log(`$ ${installCommand}`);
       const install = await this.workspaces.runShell(
         worktree,
-        run.repo.installCommand,
+        installCommand,
         log,
         VERIFY_TIMEOUT_MS,
       );
@@ -689,7 +694,7 @@ export class PipelineService {
           run.id,
           step.id,
           false,
-          run.repo.installCommand,
+          installCommand,
           output,
         );
       }
@@ -810,4 +815,16 @@ function asJson(value: unknown): Prisma.InputJsonValue {
 function shortTitle(prompt: string | null, max = 60) {
   const line = (prompt ?? 'change').split('\n')[0].trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** Install command for a Node project without node_modules, picked from its lockfile. */
+function guessNodeInstall(worktree: string): string | null {
+  const has = (file: string) => existsSync(join(worktree, file));
+  if (!has('package.json') || has('node_modules')) return null;
+  if (has('bun.lock') || has('bun.lockb'))
+    return 'bun install --frozen-lockfile';
+  if (has('pnpm-lock.yaml')) return 'pnpm install --frozen-lockfile';
+  if (has('yarn.lock')) return 'yarn install --frozen-lockfile';
+  if (has('package-lock.json')) return 'npm ci --no-audit --no-fund';
+  return 'npm install --no-audit --no-fund';
 }

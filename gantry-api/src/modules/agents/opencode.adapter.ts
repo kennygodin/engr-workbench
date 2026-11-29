@@ -46,10 +46,13 @@ export class OpenCodeAdapter implements AgentAdapter {
   ): Promise<{ result: AgentRunResult; retry?: string }> {
     const started = Date.now();
     let text = '';
+    let lastText = '';
+    // JSON the agent wrote to files: some models "save" the answer instead of replying.
+    const writtenJson: string[] = [];
     let steps = 0;
     let costUsd = 0;
     const fullPrompt = input.outputSchema
-      ? `${prompt}\n\nRespond with only a JSON object that matches this schema: ${JSON.stringify(input.outputSchema)}`
+      ? `${prompt}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
       : prompt;
 
     let result: ExecResult;
@@ -58,6 +61,7 @@ export class OpenCodeAdapter implements AgentAdapter {
         this.config.opencodeBin,
         [
           'run',
+          '--standalone',
           '--model',
           this.modelFor(input.role),
           '--agent',
@@ -78,12 +82,22 @@ export class OpenCodeAdapter implements AgentAdapter {
               const partText =
                 typeof event.part?.text === 'string' ? event.part.text : '';
               if (partText.trim()) {
-                text += partText;
+                text += `${partText}\n`;
+                lastText = partText;
                 input.onEvent({ type: 'text', message: partText.trim() });
               }
             } else if (event.type === 'tool_use') {
               const tool =
                 typeof event.part?.tool === 'string' ? event.part.tool : '';
+              const toolInput = event.part?.state?.input as
+                { content?: unknown } | undefined;
+              if (
+                tool === 'write' &&
+                typeof toolInput?.content === 'string' &&
+                toolInput.content.trim().startsWith('{')
+              ) {
+                writtenJson.push(toolInput.content);
+              }
               input.onEvent({
                 type: 'tool',
                 message: describeTool(
@@ -141,7 +155,11 @@ export class OpenCodeAdapter implements AgentAdapter {
 
     const summary = text.trim() || 'Agent finished without text';
     if (input.outputSchema) {
-      const structured = parseStructured(input.role, text);
+      const structured = parseStructured(input.role, [
+        lastText,
+        text,
+        ...writtenJson.reverse(),
+      ]);
       if (structured.error) {
         return {
           result: {
@@ -229,36 +247,89 @@ function roleSchema(role: AgentRole) {
   }
 }
 
-/** Parse the final text: strip ```json fences, parse, validate with the role's schema. */
+/**
+ * Find the structured answer. Sources in order (final message, all text, JSON the
+ * agent wrote to files); in each, try the whole text, fenced blocks (last first)
+ * and every top-level {...} object. First one that passes the role's schema wins.
+ */
 function parseStructured(
   role: AgentRole,
-  text: string,
+  sources: string[],
 ): { value?: unknown; error?: string } {
   const schema = roleSchema(role);
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const open = text.match(/^```[a-z]*\s*/);
-  const json = (
-    fenced ? fenced[1] : open ? text.slice(open[0].length) : text
-  ).trim();
-  if (!json) return { error: 'no_structured_output' };
-  let value: unknown;
-  try {
-    value = JSON.parse(json);
-  } catch (error) {
-    return {
-      error: `not_valid_json: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  if (schema) {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) {
-      return {
-        error: `schema_mismatch: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`,
-      };
+  let firstError: string | undefined;
+  let sawJson = false;
+  for (const source of sources) {
+    for (const candidate of jsonCandidates(source)) {
+      let value: unknown;
+      try {
+        value = parseLenient(candidate);
+      } catch (error) {
+        firstError ??= `not_valid_json: ${error instanceof Error ? error.message : String(error)}`;
+        continue;
+      }
+      sawJson = true;
+      if (!schema) return { value };
+      const parsed = schema.safeParse(value);
+      if (parsed.success) return { value: parsed.data };
+      firstError = `schema_mismatch: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`;
     }
-    return { value: parsed.data };
   }
-  return { value };
+  if (!sawJson && !firstError) return { error: 'no_structured_output' };
+  return { error: firstError ?? 'no_structured_output' };
+}
+
+/** JSON.parse, retried with lone backslashes escaped: models write regexes like "\\d" unescaped. */
+function parseLenient(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    // Keep valid escape pairs as they are; double any other backslash.
+    const repaired = text.replace(/\\(["\\/bfnrtu])|\\/g, (pair, valid) =>
+      valid ? pair : '\\\\',
+    );
+    if (repaired === text) throw error;
+    return JSON.parse(repaired);
+  }
+}
+
+function jsonCandidates(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const out = [trimmed];
+  const fenced = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map(
+    (match) => match[1].trim(),
+  );
+  out.push(...fenced.reverse());
+  out.push(...topLevelObjects(trimmed).reverse());
+  return [...new Set(out)].filter(Boolean);
+}
+
+/** Balanced top-level {...} spans, skipping braces inside strings. */
+function topLevelObjects(text: string): string[] {
+  const spans: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"' && depth > 0) inString = true;
+    else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}' && depth > 0) {
+      depth--;
+      if (depth === 0) spans.push(text.slice(start, i + 1));
+    }
+  }
+  return spans;
 }
 
 /** One readable line per tool call for the live log. */

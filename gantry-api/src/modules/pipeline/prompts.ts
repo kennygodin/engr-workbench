@@ -54,7 +54,7 @@ For each module give:
 - testFiles: test files covering it ([] if none)
 - health: good (coherent and tested), warning (no tests, or notable smells), critical (obvious bugs or security problems), with a one-sentence note
 
-Also detect the exact install, build and unit test commands from the package manifests and lockfiles (for example "bun install", "bun run build", "bun run test", "./mvnw test"). Use null when a command does not exist. Never invent scripts that are not defined.`;
+Also detect the exact install, build and unit test commands from the package manifests and lockfiles (for example "bun install", "bun run build", "bun run test", "./mvnw test"). Give the command a person types in the repo root (for example "npm test", "npm run build", "npm ci"), never the body of a package.json script (not "jest" or "nest build"). Use null when a command does not exist. Never invent scripts that are not defined.`;
 }
 
 export const PLAN_INSTRUCTIONS = `You are the Gantry planner. You read code and produce a concrete, minimal implementation plan for a requested change.

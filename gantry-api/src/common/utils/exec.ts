@@ -19,7 +19,12 @@ export function exec(
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: { ...process.env, ...options.env },
+      // Some CLIs (OpenCode) read $PWD instead of the real cwd, so keep them in sync.
+      env: {
+        ...process.env,
+        ...(options.cwd ? { PWD: options.cwd } : {}),
+        ...options.env,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

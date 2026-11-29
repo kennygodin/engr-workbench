@@ -1,9 +1,55 @@
 # Project memory — WayaBank Automation (Gantry)
 
 > Durable state for the team and for agents. Update this file after every milestone.
-> Last updated: **2026-11-26**
+> Last updated: **2026-11-29**
 
 ## 0. Resume here (fresh session)
+
+### NEXT SESSION — start here (updated 2026-11-29)
+
+**Goal of the next work:** full audit of gantry-api, the worker and gantry-web, then fix what it
+finds. Work happens in phases; finish and record each phase here before starting the next.
+
+1. **Audit (use Opus).** Write a ranked punch list to `docs/AUDIT.md` (reliability, slowness,
+   UI consistency). Do not fix anything in this phase.
+2. **Reliability.** Slow clone/index, free-model JSON failures, timeouts, retries, speed of
+   applying changes.
+3. **Single-human approval.** Product decision from the MD: the AI maker and AI checker are the
+   default pipeline, and ONE signed-in person approves. Remove the need to log in as separate
+   maker/checker/admin accounts. Keep four-eyes (distinct approvers) as an optional setting that
+   is OFF by default, because the MD's list also names "human maker/checker".
+4. **UI consistency.** Replace native `<select>` with the shadcn `Select`; check dialogs,
+   buttons, spacing and empty states against the shadcn components already in use.
+5. **End-to-end check** per repo type, then update this file.
+
+Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
+`cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
+
+**Fixes made on 2026-11-26/29 (all on `gantry/ci-integration`):**
+- `opencode run --standalone`: the shared OpenCode background service ignored the run's cwd.
+- `exec()` sets `PWD` to the given cwd. OpenCode reads `$PWD`, so the agent was exploring the
+  worker's own folder instead of the clone.
+- Structured output parser: tries final message, all text, fenced blocks, top-level `{}`
+  objects and JSON the agent wrote to a file; tolerates unescaped backslashes (`\d`).
+- Verify step: `node_modules/.bin` is on PATH, and a Node install command is guessed from the
+  lockfile when the repo has none. The index prompt asks for commands a person types
+  (`npm test`), not script bodies (`jest`).
+- Sign out: clears the cache and loads `/login` (the header used to keep the old user).
+
+**Known issues / not done:**
+- No web UI to create a new project (`POST /repos/new` exists) or to choose a branch on connect.
+  Workaround for a branch: update `repos.default_branch` in the DB and delete the clone.
+- Free OpenCode models are slow and sometimes return prose instead of JSON; indexing takes
+  minutes. Pre-index demo repos and rehearse one full change run before any demo.
+- The `engr-workbench` checkout is 13 migrations behind `gantry-ci-integration`; both share
+  one local DB. Work only in `gantry-ci-integration`.
+- A slow connection to GitHub made clones time out. Pre-clone with
+  `gh repo clone <owner>/<repo> ~/.gantry/repos/<owner>__<repo> -- --depth 1 --single-branch --branch <default> --no-tags`.
+- Waya AI gateway (`waya/platform` in OpenCode) is untested for tool calling; try it after the
+  demo (see the Waya AI setup guide). The runtime stays on free OpenCode models for now.
+
+**Demo repos:** `WAYA-MULTI-LINK/QUICKEX-CARD-PORTAL-FRONTEND` (default branch `staging`,
+about 0.4 MB) is the primary; `WAYA-MULTI-LINK/WAYABANK-BVN-VERIFICATION-WEB` is the backup.
 
 **State:** the core workbench is built, committed and pushed. Do **not** spend Claude Pro
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime

@@ -188,7 +188,10 @@ export class WorkspacesService {
     timeoutMs: number,
     env: NodeJS.ProcessEnv = {},
   ): Promise<ExecResult> {
-    return exec('bash', ['-lc', command], {
+    // Local binaries (jest, nest, tsc) resolve the way `npm run` would. Added after the
+    // login profile runs so it can't be reset.
+    const withBins = `export PATH="$PWD/node_modules/.bin:$PATH"; ${command}`;
+    return exec('bash', ['-lc', withBins], {
       cwd: worktree,
       timeoutMs,
       onLine,
