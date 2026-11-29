@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorkspacesService } from './workspaces.service';
@@ -104,5 +104,36 @@ describe('local repo source', () => {
     expect(patch).toContain('+edited');
     expect(patch).not.toContain('maker.txt');
     expect(existsSync(join(tree.path, 'maker.txt'))).toBe(false);
+  });
+
+  test('installs once per lockfile and seeds new worktrees from a cache', async () => {
+    const make = (name: string) => {
+      const dir = join(root, name);
+      git(root, 'init', '-q', '-b', 'main', dir);
+      writeFileSync(join(dir, 'package.json'), '{"name":"x"}');
+      return dir;
+    };
+    const install =
+      'mkdir -p node_modules/dep && echo hi > node_modules/dep/f && echo run >> ../installs.log';
+    const log = join(root, 'installs.log');
+    const lines: string[] = [];
+    const first = make('w1');
+    expect(
+      (await service.installDeps(first, install, (l) => lines.push(l), 60000))
+        .ok,
+    ).toBe(true);
+    // Same worktree again (a second attempt): no second install.
+    await service.installDeps(first, install, (l) => lines.push(l), 60000);
+    // A new worktree with the same manifests: restored from the cache, not installed.
+    const second = make('w2');
+    await service.installDeps(second, install, (l) => lines.push(l), 60000);
+    expect(existsSync(join(second, 'node_modules/dep/f'))).toBe(true);
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(lines.some((l) => l.includes('cache'))).toBe(true);
+    // A different lockfile state installs again.
+    const third = make('w3');
+    writeFileSync(join(third, 'package.json'), '{"name":"y"}');
+    await service.installDeps(third, install, () => {}, 60000);
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 });

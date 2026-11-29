@@ -98,6 +98,17 @@ no longer deploys the unmerged branch: deployment happens after the merge (rollo
 or from the manual Deploy panel. Tests added to `workspaces.local.test.ts`. Not run end to end
 with a real edited diff. Next: #25/#26 (speed), then #16-#24 reliability leftovers.
 
+**AUDIT #25, #26 (2026-11-29):** a bad-JSON retry now continues the same OpenCode session
+(`--session <id>`, checked that it works across `--standalone` runs) and only asks for the JSON,
+instead of re-running the whole task. Dependency installs: `WorkspacesService.installDeps` keys
+on the install command plus root manifests/lockfiles; a worktree skips the install when its
+marker matches (verify runs it every attempt), and a new worktree with the same key is seeded
+from `~/.gantry/cache/deps/<key>/node_modules` (copy-on-write clone on APFS; newest 5 kept).
+Non-Node repos (no manifest) install as before. Test in `workspaces.local.test.ts`. Caveat:
+a cached node_modules is reused as-is, so a postinstall that depends on the worktree path
+could misbehave; delete `~/.gantry/cache/deps` if installs look wrong. Next: remaining
+reliability items (#8 GitHubService timeouts, #14, #16-#24), #27/#28, then phase 3.
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

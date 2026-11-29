@@ -26,18 +26,25 @@ export class OpenCodeAdapter implements AgentAdapter {
   ) {}
 
   async run(input: AgentRunInput): Promise<AgentRunResult> {
-    let prompt = input.prompt;
+    let followUp: { sessionId: string; prompt: string } | undefined;
     let parseRetries = 0;
     let transientRetries = 0;
     for (;;) {
-      const { result, retry } = await this.runOnce(input, prompt);
+      const { result, retry, sessionId } = await this.runOnce(input, followUp);
       if (result.ok) return result;
       // A cancelled run must not be retried.
       if (abortContext.getStore()?.aborted) return result;
       if (retry && parseRetries < MAX_PARSE_RETRIES) {
         // The model answered but not in the schema: say what was wrong and ask again.
         parseRetries++;
-        prompt = `${input.prompt}\n\nYour previous response was not valid JSON matching the schema. ${retry}. Return only a JSON object that matches the schema.`;
+        // Continue the same session: the agent keeps what it already read and only has to
+        // restate the answer, instead of exploring the repo again from scratch.
+        followUp = sessionId
+          ? {
+              sessionId,
+              prompt: `Your previous response was not valid JSON matching the schema. ${retry}. Do not read or change anything else. Reply with only the JSON object that matches the schema.`,
+            }
+          : undefined;
         continue;
       }
       if (
@@ -59,8 +66,10 @@ export class OpenCodeAdapter implements AgentAdapter {
 
   private async runOnce(
     input: AgentRunInput,
-    prompt: string,
-  ): Promise<{ result: AgentRunResult; retry?: string }> {
+    followUp?: { sessionId: string; prompt: string },
+  ): Promise<{ result: AgentRunResult; retry?: string; sessionId?: string }> {
+    const prompt = input.prompt;
+    let sessionId: string | undefined;
     let text = '';
     let lastText = '';
     // JSON the agent wrote to files: some models "save" the answer instead of replying.
@@ -71,9 +80,11 @@ export class OpenCodeAdapter implements AgentAdapter {
     const task = input.instructions.trim()
       ? `${input.instructions.trim()}\n\n---\n\n${prompt}`
       : prompt;
-    const fullPrompt = input.outputSchema
-      ? `${task}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
-      : task;
+    const fullPrompt = followUp
+      ? followUp.prompt
+      : input.outputSchema
+        ? `${task}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
+        : task;
 
     let result: ExecResult;
     try {
@@ -89,6 +100,7 @@ export class OpenCodeAdapter implements AgentAdapter {
           '--format',
           'json',
           '--auto',
+          ...(followUp ? ['--session', followUp.sessionId] : []),
           fullPrompt,
         ],
         {
@@ -99,6 +111,8 @@ export class OpenCodeAdapter implements AgentAdapter {
             if (stream !== 'stdout') return;
             const event = parseEvent(line);
             if (!event) return;
+            sessionId ??=
+              typeof event.sessionID === 'string' ? event.sessionID : undefined;
             if (event.type === 'text') {
               const partText =
                 typeof event.part?.text === 'string' ? event.part.text : '';
@@ -192,6 +206,7 @@ export class OpenCodeAdapter implements AgentAdapter {
             numTurns: steps,
           },
           retry: structured.error,
+          sessionId,
         };
       }
       return {
@@ -283,6 +298,7 @@ const OPENCODE_AGENTS: Record<AgentRole, string> = {
 
 type OpenCodeEvent = {
   type?: string;
+  sessionID?: string;
   part?: {
     text?: string;
     tool?: string;

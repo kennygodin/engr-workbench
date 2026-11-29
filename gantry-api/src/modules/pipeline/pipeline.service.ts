@@ -667,15 +667,14 @@ export class PipelineService {
     const installCommand =
       run.repo.installCommand ?? guessNodeInstall(worktree);
     if (installCommand) {
-      log(`$ ${installCommand}`);
-      const install = await this.workspaces.runShell(
+      const install = await this.workspaces.installDeps(
         worktree,
         installCommand,
         log,
         VERIFY_TIMEOUT_MS,
       );
-      output += install.stdout + install.stderr;
-      if (install.code !== 0) {
+      output += install.output;
+      if (!install.ok) {
         return this.finishVerify(
           run.id,
           step.id,

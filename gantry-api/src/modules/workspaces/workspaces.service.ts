@@ -1,7 +1,8 @@
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
@@ -427,6 +428,75 @@ export class WorkspacesService {
     return url.split('\n').pop() ?? url;
   }
 
+  /**
+   * Installs dependencies at most once per lockfile state:
+   *  - the worktree remembers the manifest hash it installed for and skips a repeat install
+   *    (verify runs once per attempt);
+   *  - a new worktree with the same manifests is seeded from a cached node_modules (a
+   *    copy-on-write clone where the filesystem has one) instead of a full install.
+   */
+  async installDeps(
+    worktree: string,
+    command: string,
+    onLine: (line: string) => void,
+    timeoutMs: number,
+  ): Promise<{ ok: boolean; output: string }> {
+    const key = manifestKey(worktree, command);
+    const marker = join(
+      await this.git(worktree, ['rev-parse', '--absolute-git-dir']),
+      'gantry-install-key',
+    );
+    if (
+      key &&
+      readMarker(marker) === key &&
+      existsSync(join(worktree, 'node_modules'))
+    ) {
+      onLine(
+        'Dependencies already installed for this lockfile; skipping install',
+      );
+      return { ok: true, output: '' };
+    }
+    const cached = key ? join(this.depsCacheDir(), key) : null;
+    const modules = join(worktree, 'node_modules');
+    if (cached && existsSync(cached) && !existsSync(modules)) {
+      onLine('Restoring dependencies from cache');
+      const copy = await cloneDir(join(cached, 'node_modules'), modules);
+      if (copy) {
+        await writeFile(marker, key as string);
+        return { ok: true, output: '' };
+      }
+      await rm(modules, { recursive: true, force: true });
+    }
+    onLine(`$ ${command}`);
+    const install = await this.runShell(worktree, command, onLine, timeoutMs);
+    const output = install.stdout + install.stderr;
+    if (install.code !== 0) return { ok: false, output };
+    if (key) await writeFile(marker, key);
+    if (cached && existsSync(modules) && !existsSync(cached)) {
+      // Best effort: a failed cache write must not fail the run.
+      await mkdir(cached, { recursive: true });
+      if (!(await cloneDir(modules, join(cached, 'node_modules'))))
+        await rm(cached, { recursive: true, force: true });
+      else this.pruneDepsCache(5);
+    }
+    return { ok: true, output };
+  }
+
+  private depsCacheDir() {
+    return join(dirname(this.config.reposDir), 'cache', 'deps');
+  }
+
+  /** Keeps the newest `keep` cache entries. */
+  private pruneDepsCache(keep: number) {
+    const dir = this.depsCacheDir();
+    const entries = readdirSync(dir)
+      .map((name) => ({ name, time: statSync(join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.time - a.time)
+      .slice(keep);
+    for (const entry of entries)
+      void rm(join(dir, entry.name), { recursive: true, force: true });
+  }
+
   /** Runs a project command (install, build, test) from the repo's run config inside a worktree. */
   runShell(
     worktree: string,
@@ -469,4 +539,43 @@ function throttled(onLine: (line: string) => void) {
 
 function withFinalNewline(text: string) {
   return text.endsWith('\n') ? text : `${text}\n`;
+}
+
+const MANIFESTS = [
+  'package.json',
+  'package-lock.json',
+  'bun.lock',
+  'bun.lockb',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+];
+
+/** Hash of the install command and the root manifests, or null when there are none to key on. */
+export function manifestKey(worktree: string, command: string) {
+  const hash = createHash('sha256').update(command);
+  let found = false;
+  for (const name of MANIFESTS) {
+    const file = join(worktree, name);
+    if (!existsSync(file)) continue;
+    found = true;
+    hash.update(`\0${name}\0`).update(readFileSync(file));
+  }
+  return found ? hash.digest('hex').slice(0, 32) : null;
+}
+
+function readMarker(path: string) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Copy a folder, as a copy-on-write clone where supported. False if the copy failed. */
+async function cloneDir(from: string, to: string) {
+  const flags =
+    process.platform === 'darwin' ? ['-cR'] : ['-R', '--reflink=auto'];
+  let result = await exec('cp', [...flags, from, to]);
+  if (result.code !== 0) result = await exec('cp', ['-R', from, to]);
+  return result.code === 0;
 }
