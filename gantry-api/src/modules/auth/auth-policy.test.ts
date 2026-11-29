@@ -284,3 +284,37 @@ describe('route authorization without four-eyes (default)', () => {
     ).toBe(false);
   });
 });
+
+describe('deleting a repository', () => {
+  it('needs an admin, whether or not four-eyes is on', () => {
+    for (const role of ['maker', 'checker'] as const) {
+      const decision = authorizeRoute({
+        method: 'DELETE',
+        path: '/api/v1/repos/abc',
+        role,
+        requireFourEyes: false,
+      });
+      expect(decision.allowed).toBe(false);
+      expect(decision.message).toContain('admin');
+    }
+    expect(
+      authorizeRoute({
+        method: 'DELETE',
+        path: '/api/v1/repos/abc',
+        role: 'admin',
+        requireFourEyes: false,
+      }).allowed,
+    ).toBe(true);
+  });
+
+  it('leaves other DELETE routes alone', () => {
+    expect(
+      authorizeRoute({
+        method: 'DELETE',
+        path: '/api/v1/stories/abc',
+        role: 'maker',
+        requireFourEyes: false,
+      }).allowed,
+    ).toBe(true);
+  });
+});

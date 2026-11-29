@@ -246,6 +246,27 @@ export function useShareRepo(id: string) {
   });
 }
 
+export type DeleteRepoResult = {
+  deleted: string;
+  runs: number;
+  removedPaths: string[];
+  githubRepoKept: boolean;
+};
+
+/** Admin only: removes the repo and all its data from Gantry. GitHub is left alone. */
+export function useDeleteRepo(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<DeleteRepoResult>(`/repos/${id}`),
+    onSuccess: () => {
+      // Drop the deleted repo's cached pages before the list refetches.
+      client.removeQueries({ queryKey: repoKeys.detail(id) });
+      void client.invalidateQueries({ queryKey: repoKeys.all });
+      void client.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+}
+
 export type NewProjectInput = {
   name: string;
   description?: string;

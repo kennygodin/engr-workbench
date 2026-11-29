@@ -54,6 +54,7 @@ import { IndexProgress } from "../components/index-progress";
 import { DeployPanel } from "../components/deploy-panel";
 import { RunConfigForm } from "../components/run-config-form";
 import { BranchSwitcher } from "../components/branch-switcher";
+import { DeleteRepoButton } from "../components/delete-repo-button";
 
 export function RepoDetailPage() {
   const { repoId = "" } = useParams();
@@ -151,6 +152,7 @@ export function RepoDetailPage() {
               {busy ? <Spinner /> : <RiRefreshLine data-icon="inline-start" />}
               {busy ? "Indexing…" : "Re-index"}
             </Button>
+            <DeleteRepoButton repo={data} />
           </>
         }
       />

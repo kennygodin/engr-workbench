@@ -151,6 +151,18 @@ still there, verify not failed) instead of re-running the maker and checker; oth
 over and clears `changeApprovedAt` so the new result needs a new approval. The `pr` step is
 closed as failed instead of staying "running". After a restart, Retry on that run opens the PR.
 
+### Delete a repository (2026-11-29)
+
+`DELETE /repos/:id` (admin only in every mode, `auth-policy.ts`) removes a repo and its data:
+the DB row cascades to modules, runs, steps, events, requirements, documents, test cases, alerts,
+deployments and so on (31 cascade links); then `WorkspacesService.removeRepoFiles` deletes the
+clone, each run's worktree and a local project Gantry created under `~/.gantry/projects`. It
+refuses (409) while a run is still working (`repo-delete-policy.ts`; runs waiting for approval
+don't block), stops preview servers, and never touches the GitHub repo, open PRs or a folder the
+user added (`isInside` guards every recursive delete). Web: Delete button with a confirm dialog on
+the repo page, shown to admins only (`delete-repo-button.tsx`). Checked live: maker gets 403,
+unknown id 404, admin 200 with rows and folder gone; and through the UI.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.

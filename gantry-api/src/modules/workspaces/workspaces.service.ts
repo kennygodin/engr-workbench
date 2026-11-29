@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config/gantry.config';
 import { exec, execOrThrow, type ExecResult } from '../../common/utils/exec';
 import { retryTransient } from '../../common/utils/retry';
+import { isInside } from '../../common/utils/paths';
 
 type RepoRef = {
   fullName: string;
@@ -73,6 +74,40 @@ export class WorkspacesService {
 
   repoPath(fullName: string) {
     return join(this.config.reposDir, fullName.replace('/', '__'));
+  }
+
+  /**
+   * Deletes everything Gantry keeps on disk for a repo: its clone, the worktree of each run,
+   * and a local project Gantry created itself. A folder the user added (`sourcePath` outside
+   * Gantry's own projects folder) is never touched. Returns the paths it removed.
+   */
+  async removeRepoFiles(
+    repo: { fullName: string; sourcePath: string | null },
+    runIds: readonly string[],
+  ) {
+    const targets = [
+      this.repoPath(repo.fullName),
+      ...runIds.map((id) => this.worktreePath(id)),
+      ...(repo.sourcePath && isInside(this.projectsDir, repo.sourcePath)
+        ? [repo.sourcePath]
+        : []),
+    ];
+    const roots = [
+      this.config.reposDir,
+      this.config.worktreesDir,
+      this.projectsDir,
+    ];
+    const removed: string[] = [];
+    for (const target of targets) {
+      // Refuse anything that is not strictly inside one of Gantry's own folders.
+      const inside = roots.some(
+        (root) => isInside(root, target) && resolve(root) !== resolve(target),
+      );
+      if (!inside || !existsSync(target)) continue;
+      await rm(target, { recursive: true, force: true });
+      removed.push(target);
+    }
+    return removed;
   }
 
   /** Where new local projects (created from a template without GitHub) are made. */

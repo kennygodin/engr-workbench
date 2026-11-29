@@ -33,6 +33,7 @@ import type {
   UpdateRepoDto,
 } from './repos.dto';
 import { ghCreateHint, ghFailureReason } from './github-errors';
+import { deleteBlocker } from './repo-delete-policy';
 
 @Injectable()
 export class ReposService {
@@ -385,6 +386,44 @@ export class ReposService {
       created.push(repo.fullName);
     }
     return { created, total: remote.length };
+  }
+
+  /**
+   * Deletes a repo and everything that belongs to it: the database rows (modules, runs, steps,
+   * requirements, test cases, alerts, deployments, ...) cascade from the repo row, then its
+   * clone, the run worktrees and a local project Gantry created are removed from disk. The
+   * GitHub repository, open PRs and a folder the user added are never touched.
+   */
+  async remove(id: string) {
+    const repo = await this.prisma.repo.findUnique({
+      where: { id },
+      include: {
+        runs: { select: { id: true, status: true, previewPid: true } },
+      },
+    });
+    if (!repo) throw new NotFoundException('Repo not found');
+    const blocker = deleteBlocker(repo.runs);
+    if (blocker) throw new ConflictException(blocker);
+    // A preview server left running would keep serving a deleted worktree.
+    for (const run of repo.runs) {
+      if (!run.previewPid) continue;
+      try {
+        process.kill(run.previewPid, 'SIGTERM');
+      } catch {
+        // already gone
+      }
+    }
+    await this.prisma.repo.delete({ where: { id } });
+    const removedPaths = await this.workspaces.removeRepoFiles(
+      repo,
+      repo.runs.map((run) => run.id),
+    );
+    return {
+      deleted: repo.fullName,
+      runs: repo.runs.length,
+      removedPaths,
+      githubRepoKept: !repo.localOnly,
+    };
   }
 
   async reindex(id: string) {

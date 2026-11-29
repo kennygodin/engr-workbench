@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -72,6 +73,12 @@ export class ReposController {
   @Post('new')
   createNewProject(@Body() dto: CreateProjectDto) {
     return this.repos.createNewProject(dto);
+  }
+
+  /** Admin only (see auth-policy). Removes the repo and its data from Gantry; GitHub is untouched. */
+  @Delete(':id')
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.repos.remove(id);
   }
 
   @Post(':id/index')

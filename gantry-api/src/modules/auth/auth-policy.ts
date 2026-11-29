@@ -103,6 +103,17 @@ export function authorizeRoute(input: {
       message: 'User management requires an admin account.',
     };
   }
+  // Deleting a repository removes its data for everyone, so it needs an admin in every mode.
+  if (
+    method === 'DELETE' &&
+    /^\/repos\/[^/]+$/.test(route) &&
+    input.role !== 'admin'
+  ) {
+    return {
+      allowed: false,
+      message: 'Deleting a repository requires an admin account.',
+    };
+  }
   if (READ_METHODS.has(method)) return { allowed: true };
   if (!(input.requireFourEyes ?? approvalSettings.requireFourEyes)) {
     return { allowed: true };
