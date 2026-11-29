@@ -59,6 +59,17 @@ select, swap in phase 4) in the connect dialog, repo header ("Switch and re-inde
 form (warns when the catalog was indexed on another branch) and run page. One catalog per repo
 holds. Not run end to end against GitHub yet. Next: #41 (local path), #13 (free-model failures).
 
+**AUDIT #41 (2026-11-29):** add a repo from a folder. Migration `20261129100000_add_local_repo_source`
+(applied locally): `Repo.sourcePath`, `Repo.localOnly`. `POST /repos/local {path, branch?}` and
+`GET /repos/local/branches?path=` (checks it's a git repo, lists branches, reads origin).
+Gantry clones from the folder with `git clone --local`; the folder is only read. GitHub origin:
+behaves like a connected repo and attaches to the existing row if already connected (#43).
+No GitHub origin: `localOnly`, named `local/<folder>`, no PR; `pushAndOpenPr` pushes
+`gantry/*` back to the folder and stores `local:<path>#<branch>` in `run.prUrl` (the run page
+shows it as text). Test: `workspaces.local.test.ts` (real git). Known limit: for a GitHub-linked
+folder, a branch that exists only locally (never pushed) fails the first sync fetch. Web: "Local
+folder" tab in the connect dialog. Next: #13 (free-model failures).
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

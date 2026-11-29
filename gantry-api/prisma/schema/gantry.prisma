@@ -135,6 +135,10 @@ model Repo {
   /// The branch Gantry clones, indexes and uses as the PR base. Set on connect, never overwritten by a re-connect.
   workingBranch  String     @default("main") @map("working_branch")
   localPath      String?    @map("local_path")
+  /// A folder on this machine the repo was added from (#41). Gantry clones from it and never edits it.
+  sourcePath     String?    @map("source_path")
+  /// No GitHub remote: work ends at a gantry/* branch pushed back to sourcePath, with no PR.
+  localOnly      Boolean    @default(false) @map("local_only")
   status         RepoStatus @default(pending)
   error          String?
   language       String?

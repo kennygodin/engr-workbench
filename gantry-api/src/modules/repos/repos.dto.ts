@@ -8,11 +8,27 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateIf,
 } from 'class-validator';
 
 /** Conservative git branch name: no spaces, no `..`, no leading dash. */
 export const BRANCH_NAME = /^(?!-)(?!.*\.\.)[\w./-]+$/;
+
+/** Add a repo from a folder on this machine. Gantry clones from it and never edits it. */
+export class AddLocalRepoDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  path: string;
+
+  /** Branch to work on. Defaults to the folder's checked-out branch. */
+  @IsOptional()
+  @IsString()
+  @Matches(BRANCH_NAME, { message: 'branch is not a valid branch name' })
+  @MaxLength(250)
+  branch?: string;
+}
 
 /** Create a new GitHub repo and connect it (new-project workflow). */
 export class CreateProjectDto {

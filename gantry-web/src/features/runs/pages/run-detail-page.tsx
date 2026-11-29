@@ -282,13 +282,18 @@ function HeaderActions({ run }: { run: Run }) {
           {run.previewStatus === "failed" ? "Retry preview" : "Preview"}
         </Button>
       )}
-      {run.prUrl && (
+      {run.prUrl && !run.prUrl.startsWith("local:") && (
         <Button
           render={<a href={run.prUrl} target="_blank" rel="noreferrer" />}
         >
           <RiGitPullRequestLine data-icon="inline-start" />
           View pull request
         </Button>
+      )}
+      {run.prUrl?.startsWith("local:") && (
+        <span className="text-muted-foreground font-mono text-xs">
+          Branch ready: {localBranchLabel(run.prUrl)}
+        </span>
       )}
       {run.kind === "change" && run.status === "failed" && (
         <Button
@@ -470,6 +475,18 @@ function ActionBar({ run }: { run: Run }) {
     );
   }
 
+  if (run.status === "pr_opened" && run.prUrl?.startsWith("local:")) {
+    return (
+      <div className="bg-card flex items-center border-t px-6 py-3">
+        <span className="text-muted-foreground text-xs">
+          Local only, no pull request. Branch{" "}
+          <span className="font-mono">{localBranchLabel(run.prUrl)}</span> is
+          ready to review and merge in your folder.
+        </span>
+      </div>
+    );
+  }
+
   if (run.status === "pr_opened" && run.prUrl) {
     return (
       <div className="bg-card flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3">
@@ -530,4 +547,10 @@ function ActionBar({ run }: { run: Run }) {
   }
 
   return null;
+}
+
+/** `local:/path/to/repo#gantry/abc123` → "gantry/abc123 in /path/to/repo". */
+function localBranchLabel(prUrl: string) {
+  const [path, branch] = prUrl.slice("local:".length).split("#");
+  return `${branch} in ${path}`;
 }

@@ -6,7 +6,22 @@ import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
 import { exec, execOrThrow, type ExecResult } from '../../common/utils/exec';
 
-type RepoRef = { fullName: string; workingBranch: string };
+type RepoRef = {
+  fullName: string;
+  workingBranch: string;
+  /** Folder the repo was added from; the first clone is made from it. */
+  sourcePath?: string | null;
+  localOnly?: boolean;
+};
+
+export type LocalRepoInfo = {
+  root: string;
+  /** The checked-out branch, or null when HEAD is detached. */
+  currentBranch: string | null;
+  branches: string[];
+  /** `owner/name` when origin is a GitHub repo. */
+  githubFullName: string | null;
+};
 
 const FALLBACK_AUTHOR = [
   '-c',
@@ -102,6 +117,10 @@ export class WorkspacesService {
     onLine?: (line: string) => void,
   ) {
     await mkdir(this.config.reposDir, { recursive: true });
+    if (repo.sourcePath && existsSync(repo.sourcePath)) {
+      await this.cloneFromLocal(repo, path);
+      return;
+    }
     // A folder with no .git is left over from a failed clone.
     await rm(path, { recursive: true, force: true });
     const temp = `${path}.cloning`;
@@ -142,6 +161,85 @@ export class WorkspacesService {
     }
     await rm(temp, { recursive: true, force: true });
     throw lastError;
+  }
+
+  /**
+   * Clones from the user's own folder: no network, seconds. Agents only ever see this
+   * copy, never the user's checkout. A GitHub-linked repo gets its origin pointed back at
+   * GitHub so fetch and PRs work; a local-only repo keeps the folder as origin so each
+   * sync picks up new local commits and the finished branch can be pushed back.
+   */
+  private async cloneFromLocal(repo: RepoRef, path: string) {
+    const temp = `${path}.cloning`;
+    await rm(path, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
+    try {
+      await execOrThrow(
+        'git',
+        [
+          'clone',
+          '--local',
+          '--single-branch',
+          '--branch',
+          repo.workingBranch,
+          '--no-tags',
+          repo.sourcePath as string,
+          temp,
+        ],
+        { timeoutMs: GIT_TIMEOUT_MS },
+      );
+      if (!repo.localOnly) {
+        await this.git(temp, [
+          'remote',
+          'set-url',
+          'origin',
+          `https://github.com/${repo.fullName}.git`,
+        ]);
+      }
+      await rename(temp, path);
+    } catch (error) {
+      await rm(temp, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  /** Checks that a folder is a git repo and reads what Gantry needs to add it. Read-only. */
+  async inspectLocal(inputPath: string): Promise<LocalRepoInfo> {
+    const root = await this.git(inputPath, [
+      'rev-parse',
+      '--show-toplevel',
+    ]).catch(() => {
+      throw new Error(`${inputPath} is not a git repository`);
+    });
+    const refs = await this.git(root, [
+      'for-each-ref',
+      '--format=%(refname:short)',
+      'refs/heads',
+    ]);
+    const head = await exec('git', [
+      '-C',
+      root,
+      'symbolic-ref',
+      '--short',
+      '-q',
+      'HEAD',
+    ]);
+    const origin = await exec('git', [
+      '-C',
+      root,
+      'remote',
+      'get-url',
+      'origin',
+    ]);
+    const match = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(
+      origin.stdout.trim(),
+    );
+    return {
+      root,
+      currentBranch: head.code === 0 ? head.stdout.trim() : null,
+      branches: refs.split('\n').filter(Boolean),
+      githubFullName: match ? `${match[1]}/${match[2]}` : null,
+    };
   }
 
   /**
@@ -256,6 +354,8 @@ export class WorkspacesService {
       ['push', '-q', '-u', 'origin', branch],
       PUSH_TIMEOUT_MS,
     );
+    // Local-only: origin is the user's folder, so the branch is now ready there.
+    if (repo.localOnly) return `local:${repo.sourcePath}#${branch}`;
     const url = await execOrThrow(
       'gh',
       [

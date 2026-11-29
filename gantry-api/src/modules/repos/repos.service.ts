@@ -16,7 +16,14 @@ import { IndexingService } from '../indexing';
 import { probeHealth, RolloutService } from '../rollout';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
-import type { CreateProjectDto, DeployDto, UpdateRepoDto } from './repos.dto';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, resolve } from 'node:path';
+import type {
+  AddLocalRepoDto,
+  CreateProjectDto,
+  DeployDto,
+  UpdateRepoDto,
+} from './repos.dto';
 
 const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -82,6 +89,87 @@ export class ReposService {
         ...(branch ? { workingBranch: branch } : {}),
       },
     });
+    const run = await this.indexing.start(repo.id);
+    return { repo, run };
+  }
+
+  /** Reads a local folder's branches and GitHub link, for the add-local dialog. */
+  async inspectLocal(path: string) {
+    const full = path?.trim().replace(/^~(?=\/|$)/, homedir());
+    if (!full || !isAbsolute(full))
+      throw new BadRequestException('Enter an absolute folder path');
+    try {
+      return await this.workspaces.inspectLocal(resolve(full));
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /**
+   * Adds a repo from a folder on this machine. Gantry makes its own clone from it, so
+   * agents never touch the user's checkout. With a GitHub origin the repo behaves like a
+   * connected one (and attaches to the existing row if already connected); without one
+   * it is local-only: work ends on a gantry/* branch pushed back to the folder.
+   */
+  async addLocal(dto: AddLocalRepoDto) {
+    const info = await this.inspectLocal(dto.path);
+    const branch = dto.branch ?? info.currentBranch ?? info.branches[0];
+    if (!branch || !info.branches.includes(branch))
+      throw new BadRequestException(
+        `Branch "${branch ?? ''}" doesn't exist in ${info.root}`,
+      );
+
+    let remote: Awaited<ReturnType<GithubService['viewRepo']>> | null = null;
+    if (info.githubFullName) {
+      remote = await this.github
+        .viewRepo(info.githubFullName)
+        .catch(() => null);
+    }
+
+    let repo;
+    if (remote) {
+      repo = await this.prisma.repo.upsert({
+        where: { fullName: remote.fullName },
+        create: {
+          fullName: remote.fullName,
+          url: remote.url,
+          defaultBranch: remote.defaultBranch,
+          workingBranch: branch,
+          language: remote.language,
+          sourcePath: info.root,
+        },
+        update: {
+          url: remote.url,
+          defaultBranch: remote.defaultBranch,
+          sourcePath: info.root,
+          ...(dto.branch ? { workingBranch: dto.branch } : {}),
+        },
+      });
+    } else {
+      const base = `local/${basename(info.root).replace(/[^\w.-]/g, '-')}`;
+      let fullName = base;
+      for (let n = 2; ; n++) {
+        const taken = await this.prisma.repo.findUnique({
+          where: { fullName },
+        });
+        if (!taken || taken.sourcePath === info.root) break;
+        fullName = `${base}-${n}`;
+      }
+      repo = await this.prisma.repo.upsert({
+        where: { fullName },
+        create: {
+          fullName,
+          url: `file://${info.root}`,
+          defaultBranch: branch,
+          workingBranch: branch,
+          sourcePath: info.root,
+          localOnly: true,
+        },
+        update: dto.branch ? { workingBranch: dto.branch } : {},
+      });
+    }
     const run = await this.indexing.start(repo.id);
     return { repo, run };
   }
@@ -380,10 +468,7 @@ export class ReposService {
   /** Branches on GitHub, default first, plus which one Gantry works on. */
   async branches(id: string) {
     const repo = await this.get(id);
-    const branches = await this.github.listBranches(
-      repo.fullName,
-      repo.defaultBranch,
-    );
+    const branches = await this.branchNames(repo);
     return {
       defaultBranch: repo.defaultBranch,
       workingBranch: repo.workingBranch,
@@ -391,15 +476,24 @@ export class ReposService {
     };
   }
 
+  /** Local-only repos list the folder's branches; the rest ask GitHub. */
+  private async branchNames(repo: {
+    fullName: string;
+    defaultBranch: string;
+    localOnly: boolean;
+    sourcePath: string | null;
+  }) {
+    if (repo.localOnly && repo.sourcePath)
+      return (await this.workspaces.inspectLocal(repo.sourcePath)).branches;
+    return this.github.listBranches(repo.fullName, repo.defaultBranch);
+  }
+
   async update(id: string, dto: UpdateRepoDto) {
     const repo = await this.get(id);
     const { workingBranch, ...config } = dto;
     const switching = workingBranch && workingBranch !== repo.workingBranch;
     if (switching) {
-      const branches = await this.github.listBranches(
-        repo.fullName,
-        repo.defaultBranch,
-      );
+      const branches = await this.branchNames(repo);
       if (!branches.includes(workingBranch))
         throw new BadRequestException(
           `Branch "${workingBranch}" doesn't exist on ${repo.fullName}`,

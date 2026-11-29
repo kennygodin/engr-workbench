@@ -13,6 +13,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ExportService } from '../export';
 import {
+  AddLocalRepoDto,
   ConnectRepoDto,
   CreateProjectDto,
   DeployDto,
@@ -41,6 +42,16 @@ export class ReposController {
   @Post('import')
   importAll() {
     return this.repos.importAll();
+  }
+
+  @Post('local')
+  addLocal(@Body() dto: AddLocalRepoDto) {
+    return this.repos.addLocal(dto);
+  }
+
+  @Get('local/branches')
+  localBranches(@Query('path') path: string) {
+    return this.repos.inspectLocal(path);
   }
 
   @Get(':id')

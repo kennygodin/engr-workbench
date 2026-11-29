@@ -90,6 +90,32 @@ export function useSwitchBranch(id: string) {
   });
 }
 
+export type LocalRepoInfo = {
+  root: string;
+  currentBranch: string | null;
+  branches: string[];
+  githubFullName: string | null;
+};
+
+/** Reads a folder on the API machine: is it a git repo, which branches, is it on GitHub. */
+export function useInspectLocal() {
+  return useMutation({
+    mutationFn: (path: string) =>
+      api.get<LocalRepoInfo>(
+        `/repos/local/branches?path=${encodeURIComponent(path)}`,
+      ),
+  });
+}
+
+export function useAddLocalRepo() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { path: string; branch?: string }) =>
+      api.post<{ repo: Repo; run: Run }>("/repos/local", input),
+    onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
+  });
+}
+
 export function useConnectRepo() {
   const client = useQueryClient();
   return useMutation({

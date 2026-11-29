@@ -36,6 +36,10 @@ export type Repo = {
   url: string;
   defaultBranch: string;
   workingBranch: string;
+  /** Folder the repo was added from, if any. */
+  sourcePath: string | null;
+  /** No GitHub remote: no pull request, the branch is pushed back to sourcePath. */
+  localOnly: boolean;
   status: RepoStatus;
   error: string | null;
   language: string | null;

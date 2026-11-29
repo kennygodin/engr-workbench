@@ -125,13 +125,15 @@ export function RepoDetailPage() {
         }
         actions={
           <>
-            <Button
-              variant="outline"
-              render={<a href={data.url} target="_blank" rel="noreferrer" />}
-            >
-              <RiExternalLinkLine data-icon="inline-start" />
-              GitHub
-            </Button>
+            {!data.localOnly && (
+              <Button
+                variant="outline"
+                render={<a href={data.url} target="_blank" rel="noreferrer" />}
+              >
+                <RiExternalLinkLine data-icon="inline-start" />
+                GitHub
+              </Button>
+            )}
             <Button
               variant="outline"
               render={<a href={`/api/v1/repos/${data.id}/export`} download />}
