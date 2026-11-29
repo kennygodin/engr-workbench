@@ -412,9 +412,16 @@ function ActionBar({ run }: { run: Run }) {
               Approving lets the maker write code on{" "}
               <span className="font-mono">{run.branch}</span>. Nothing touches{" "}
               <span className="font-mono">
-                {run.repo?.defaultBranch ?? "main"}
+                {run.baseBranch ?? run.repo?.workingBranch ?? "main"}
               </span>
               .
+              {run.baseBranch && run.baseBranch !== run.repo?.workingBranch && (
+                <>
+                  {" "}
+                  Planned from the catalog indexed on{" "}
+                  <span className="font-mono">{run.repo?.workingBranch}</span>.
+                </>
+              )}
             </span>
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setRevising(true)}>

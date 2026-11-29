@@ -35,6 +35,7 @@ export type Repo = {
   fullName: string;
   url: string;
   defaultBranch: string;
+  workingBranch: string;
   status: RepoStatus;
   error: string | null;
   language: string | null;
@@ -515,6 +516,8 @@ export type Run = {
   status: RunStatus;
   branch: string | null;
   baseSha: string | null;
+  /** Set when the change targets a branch other than the repo's working branch. */
+  baseBranch: string | null;
   plan: Plan | null;
   planFeedback: string | null;
   planEditedBy: string | null;

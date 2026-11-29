@@ -11,6 +11,9 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+/** Conservative git branch name: no spaces, no `..`, no leading dash. */
+export const BRANCH_NAME = /^(?!-)(?!.*\.\.)[\w./-]+$/;
+
 /** Create a new GitHub repo and connect it (new-project workflow). */
 export class CreateProjectDto {
   @IsString()
@@ -33,10 +36,24 @@ export class ConnectRepoDto {
     message: 'fullName must look like owner/name',
   })
   fullName: string;
+
+  /** Branch to clone, index and open PRs against. Defaults to GitHub's default branch. */
+  @IsOptional()
+  @IsString()
+  @Matches(BRANCH_NAME, { message: 'branch is not a valid branch name' })
+  @MaxLength(250)
+  branch?: string;
 }
 
 /** Run config overrides when the indexer guessed a command wrong. Null clears it. */
 export class UpdateRepoDto {
+  /** Switching the working branch re-indexes the repo on it. */
+  @IsOptional()
+  @IsString()
+  @Matches(BRANCH_NAME, { message: 'workingBranch is not a valid branch name' })
+  @MaxLength(250)
+  workingBranch?: string;
+
   @IsOptional()
   @ValidateIf((_, v) => v !== null)
   @IsString()

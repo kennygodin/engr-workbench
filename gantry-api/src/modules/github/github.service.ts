@@ -49,6 +49,25 @@ export class GithubService {
     return (JSON.parse(output) as GhRepoJson[]).map(toRepo);
   }
 
+  /** Branch names of a repo, default branch first. */
+  async listBranches(fullName: string, defaultBranch?: string) {
+    const output = await execOrThrow(
+      'gh',
+      [
+        'api',
+        `repos/${fullName}/branches?per_page=100`,
+        '--paginate',
+        '--jq',
+        '.[].name',
+      ],
+      { timeoutMs: 60_000 },
+    );
+    const names = [...new Set(output.split('\n').filter(Boolean))];
+    return names.sort((a, b) =>
+      a === defaultBranch ? -1 : b === defaultBranch ? 1 : a.localeCompare(b),
+    );
+  }
+
   async viewRepo(fullName: string): Promise<GithubRepo> {
     const output = await execOrThrow('gh', [
       'repo',

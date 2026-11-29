@@ -365,7 +365,7 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
               maxDurationMs: autoFix?.maxDurationMs ?? 0,
               branch: run.branch ?? '',
-              defaultBranch: run.repo.defaultBranch,
+              defaultBranch: run.baseBranch ?? run.repo.workingBranch,
             });
             if (!decision.allowed) {
               budgetReason = decision.reason;
@@ -525,6 +525,7 @@ export class PipelineService {
             verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
           }),
         },
+        run.baseBranch,
       );
       await this.state.finishStep(runId, step.id, { ok: true, summary: url });
       await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
@@ -737,7 +738,11 @@ export class PipelineService {
   private async ensureWorktree(run: RunWithContext) {
     if (run.worktreePath && run.baseSha) return run.worktreePath;
     await this.workspaces.syncClone(run.repo);
-    const worktree = await this.workspaces.createWorktree(run.repo, run.id);
+    const worktree = await this.workspaces.createWorktree(
+      run.repo,
+      run.id,
+      run.baseBranch,
+    );
     await this.prisma.run.update({
       where: { id: run.id },
       data: {

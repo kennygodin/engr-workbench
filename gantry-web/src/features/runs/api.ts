@@ -158,6 +158,7 @@ export function useCreateChangeRun() {
       repoId: string;
       moduleId?: string;
       prompt: string;
+      baseBranch?: string;
     }) => api.post<Run>("/runs", { ...input, requestedBy: actor }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ["runs"], exact: false }),

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { RiLockLine, RiSearchLine } from "@remixicon/react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
+import { BranchSelect } from "@/components/branch-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,9 +16,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { timeAgo } from "@/lib/format";
+import type { GithubRepo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   useConnectRepo,
+  useGithubBranches,
   useGithubOwners,
   useGithubRepos,
   useRepos,
@@ -31,6 +34,13 @@ export function ConnectRepoDialog({
   const [open, setOpen] = useState(false);
   const [pickedOwner, setPickedOwner] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  // The repo being connected and the branch chosen for it (null = GitHub's default).
+  const [picking, setPicking] = useState<GithubRepo | null>(null);
+  const [branch, setBranch] = useState<string | null>(null);
+  const branches = useGithubBranches(
+    picking?.fullName ?? null,
+    picking?.defaultBranch,
+  );
   const owners = useGithubOwners();
   const owner = pickedOwner ?? owners.data?.[0] ?? null;
   const repos = useGithubRepos(open ? owner : null);
@@ -47,15 +57,18 @@ export function ConnectRepoDialog({
     [repos.data, search],
   );
 
-  const onConnect = (fullName: string) =>
-    connect.mutate(fullName, {
-      onSuccess: ({ repo }) => {
-        toast.success(`Connected ${repo.fullName}. Indexing has started.`);
-        setOpen(false);
-        void navigate(`/repos/${repo.id}`);
+  const onConnect = (fullName: string, branch?: string) =>
+    connect.mutate(
+      { fullName, branch },
+      {
+        onSuccess: ({ repo }) => {
+          toast.success(`Connected ${repo.fullName}. Indexing has started.`);
+          setOpen(false);
+          void navigate(`/repos/${repo.id}`);
+        },
+        onError: (error) => toast.error(error.message),
       },
-      onError: (error) => toast.error(error.message),
-    });
+    );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -132,18 +145,43 @@ export function ConnectRepoDialog({
                 </div>
                 {isConnected ? (
                   <Badge variant="neutral">Connected</Badge>
+                ) : picking?.fullName === repo.fullName ? (
+                  <div className="flex items-center gap-2">
+                    <BranchSelect
+                      value={branch ?? repo.defaultBranch}
+                      branches={branches.data}
+                      loading={branches.isPending}
+                      onChange={setBranch}
+                    />
+                    <Button
+                      size="xs"
+                      disabled={connect.isPending}
+                      onClick={() =>
+                        onConnect(repo.fullName, branch ?? repo.defaultBranch)
+                      }
+                    >
+                      {connect.isPending ? <Spinner /> : null}
+                      Connect
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setPicking(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
                 ) : (
                   <Button
                     size="xs"
                     variant="outline"
                     disabled={connect.isPending}
-                    onClick={() => onConnect(repo.fullName)}
+                    onClick={() => {
+                      setPicking(repo);
+                      setBranch(null);
+                    }}
                   >
-                    {connect.isPending &&
-                    connect.variables === repo.fullName ? (
-                      <Spinner />
-                    ) : null}
-                    Connect
+                    Connect…
                   </Button>
                 )}
               </div>

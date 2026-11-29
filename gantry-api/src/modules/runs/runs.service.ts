@@ -94,6 +94,10 @@ export class RunsService {
         kind: 'change',
         prompt: dto.prompt,
         requestedBy: dto.requestedBy?.trim() || 'user',
+        baseBranch:
+          dto.baseBranch && dto.baseBranch !== repo.workingBranch
+            ? dto.baseBranch
+            : null,
       },
     });
     await this.enqueue(run.id, PIPELINE_JOBS.PLAN);
@@ -246,7 +250,7 @@ export class RunsService {
         checkerApproved: autoFix.checkerApproved,
         verifyPassed: run.verifyPassed,
         branch: run.branch ?? '',
-        defaultBranch: run.repo.defaultBranch,
+        defaultBranch: run.baseBranch ?? run.repo.workingBranch,
       });
       if (!decision.allowed) throw new ForbiddenException(decision.reason);
     }

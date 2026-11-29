@@ -46,7 +46,11 @@ export function exec(
     child.stderr.on('data', handle('stderr'));
 
     const timer = options.timeoutMs
-      ? setTimeout(() => child.kill('SIGTERM'), options.timeoutMs)
+      ? setTimeout(() => {
+          child.kill('SIGTERM');
+          // A stuck process can ignore SIGTERM; make sure it dies.
+          setTimeout(() => child.kill('SIGKILL'), 5000).unref();
+        }, options.timeoutMs)
       : undefined;
 
     child.on('error', (error) => {

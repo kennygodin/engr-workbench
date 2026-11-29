@@ -10,6 +10,7 @@ import {
 } from "@remixicon/react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
+import { BranchSelect } from "@/components/branch-select";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -68,6 +69,8 @@ import {
   useRollbackRepo,
   useRepo,
   useShareRepo,
+  useRepoBranches,
+  useSwitchBranch,
   useUpdateRunConfig,
   type RunConfig,
 } from "../api";
@@ -108,8 +111,9 @@ export function RepoDetailPage() {
             <SecurityGateBadge repoId={data.id} />
             <span className="flex items-center gap-1">
               <RiGitBranchLine className="size-3.5" />
-              {data.defaultBranch}@{shortSha(data.lastIndexedSha)}
+              {data.workingBranch}@{shortSha(data.lastIndexedSha)}
             </span>
+            <BranchSwitcher repoId={data.id} current={data.workingBranch} />
             <span className="flex items-center gap-1">
               <RiStackLine className="size-3.5" />
               {[data.language, ...data.frameworks]
@@ -677,5 +681,47 @@ function RunConfigForm({ repo }: { repo: Repo }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Change the branch Gantry works on. Switching re-indexes the repo on the new branch. */
+function BranchSwitcher({
+  repoId,
+  current,
+}: {
+  repoId: string;
+  current: string;
+}) {
+  const branches = useRepoBranches(repoId);
+  const switchBranch = useSwitchBranch(repoId);
+  const [picked, setPicked] = useState<string | null>(null);
+  const value = picked ?? current;
+  return (
+    <span className="flex items-center gap-1.5">
+      <BranchSelect
+        value={value}
+        branches={branches.data?.branches}
+        loading={branches.isPending}
+        onChange={setPicked}
+        disabled={switchBranch.isPending}
+      />
+      {value !== current && (
+        <Button
+          size="xs"
+          disabled={switchBranch.isPending}
+          onClick={() =>
+            switchBranch.mutate(value, {
+              onSuccess: () => {
+                setPicked(null);
+                toast.success(`Re-indexing on ${value}`);
+              },
+              onError: (error) => toast.error(error.message),
+            })
+          }
+        >
+          Switch and re-index
+        </Button>
+      )}
+    </span>
   );
 }

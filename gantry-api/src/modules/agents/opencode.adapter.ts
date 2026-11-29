@@ -51,9 +51,13 @@ export class OpenCodeAdapter implements AgentAdapter {
     const writtenJson: string[] = [];
     let steps = 0;
     let costUsd = 0;
-    const fullPrompt = input.outputSchema
-      ? `${prompt}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
+    // OpenCode has no system-prompt flag, so the role's instructions lead the task.
+    const task = input.instructions.trim()
+      ? `${input.instructions.trim()}\n\n---\n\n${prompt}`
       : prompt;
+    const fullPrompt = input.outputSchema
+      ? `${task}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
+      : task;
 
     let result: ExecResult;
     try {
@@ -74,6 +78,7 @@ export class OpenCodeAdapter implements AgentAdapter {
         {
           cwd: input.cwd,
           timeoutMs: this.config.agentTimeoutMs,
+          env: { OPENCODE_CONFIG_CONTENT: OPENCODE_CONFIG },
           onLine: (line, stream) => {
             if (stream !== 'stdout') return;
             const event = parseEvent(line);
@@ -201,13 +206,50 @@ export class OpenCodeAdapter implements AgentAdapter {
   }
 }
 
-/** OpenCode's built-in agents: the read-only roles map to its read-only agents. */
+/**
+ * Gantry's own OpenCode agents, passed inline so no project file is needed. `--auto`
+ * approves anything not explicitly denied, so the denies are what enforce the roles:
+ * read-only roles cannot edit, write or run commands (the tools are removed), and the
+ * maker may not commit, push or open PRs (Gantry does that after approval).
+ */
+const OPENCODE_CONFIG = JSON.stringify({
+  agent: {
+    'gantry-readonly': {
+      mode: 'primary',
+      description: 'Read-only: explore the code, never change it.',
+      permission: {
+        edit: 'deny',
+        write: 'deny',
+        bash: 'deny',
+        webfetch: 'deny',
+        task: 'deny',
+      },
+    },
+    'gantry-maker': {
+      mode: 'primary',
+      description: 'Edits files in the worktree; Gantry owns git and PRs.',
+      permission: {
+        webfetch: 'deny',
+        bash: {
+          '*': 'allow',
+          'git commit*': 'deny',
+          'git push*': 'deny',
+          'git checkout*': 'deny',
+          'git switch*': 'deny',
+          'git reset*': 'deny',
+          'gh *': 'deny',
+        },
+      },
+    },
+  },
+});
+
 const OPENCODE_AGENTS: Record<AgentRole, string> = {
-  index: 'plan',
-  plan: 'plan',
-  maker: 'build',
-  checker: 'plan',
-  audit: 'plan',
+  index: 'gantry-readonly',
+  plan: 'gantry-readonly',
+  maker: 'gantry-maker',
+  checker: 'gantry-readonly',
+  audit: 'gantry-readonly',
 };
 
 type OpenCodeEvent = {

@@ -49,11 +49,52 @@ export function useGithubRepos(owner: string | null) {
   });
 }
 
+type BranchList = { defaultBranch: string; branches: string[] };
+
+/** Branches of a repo that is not connected yet, for the connect dialog. */
+export function useGithubBranches(
+  fullName: string | null,
+  defaultBranch?: string,
+) {
+  return useQuery({
+    queryKey: ["github", "branches", fullName],
+    queryFn: () =>
+      api.get<string[]>(
+        `/github/branches?repo=${encodeURIComponent(fullName ?? "")}&default=${encodeURIComponent(defaultBranch ?? "")}`,
+      ),
+    enabled: fullName !== null,
+    staleTime: 60 * 1000,
+  });
+}
+
+/** Branches of a connected repo. */
+export function useRepoBranches(id: string) {
+  return useQuery({
+    queryKey: ["repos", id, "branches"],
+    queryFn: () =>
+      api.get<BranchList & { workingBranch: string }>(`/repos/${id}/branches`),
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useSwitchBranch(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (workingBranch: string) =>
+      api.patch<Repo>(`/repos/${id}`, { workingBranch }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+      void client.invalidateQueries({ queryKey: repoKeys.all });
+      void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+    },
+  });
+}
+
 export function useConnectRepo() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (fullName: string) =>
-      api.post<{ repo: Repo; run: Run }>("/repos", { fullName }),
+    mutationFn: (input: { fullName: string; branch?: string }) =>
+      api.post<{ repo: Repo; run: Run }>("/repos", input),
     onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
   });
 }

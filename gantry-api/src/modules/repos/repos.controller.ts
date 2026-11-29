@@ -35,7 +35,7 @@ export class ReposController {
 
   @Post()
   connect(@Body() dto: ConnectRepoDto) {
-    return this.repos.connect(dto.fullName);
+    return this.repos.connect(dto.fullName, dto.branch);
   }
 
   @Post('import')
@@ -46,6 +46,11 @@ export class ReposController {
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.repos.get(id);
+  }
+
+  @Get(':id/branches')
+  branches(@Param('id', ParseUUIDPipe) id: string) {
+    return this.repos.branches(id);
   }
 
   @Patch(':id')

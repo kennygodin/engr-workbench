@@ -9,6 +9,9 @@ import {
 } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
+import { BranchSelect } from "@/components/branch-select";
+import { Label } from "@/components/ui/label";
+import { useRepo, useRepoBranches } from "@/features/repos/api";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -1059,12 +1062,22 @@ const EXAMPLES = [
 
 function RequestChangeCard({ module }: { module: Module }) {
   const [prompt, setPrompt] = useState("");
+  const repo = useRepo(module.repoId);
+  const repoBranches = useRepoBranches(module.repoId);
+  const [baseBranch, setBaseBranch] = useState<string | null>(null);
+  const workingBranch = repo.data?.workingBranch;
+  const base = baseBranch ?? workingBranch ?? "";
   const create = useCreateChangeRun();
   const navigate = useNavigate();
 
   const submit = () =>
     create.mutate(
-      { repoId: module.repoId, moduleId: module.id, prompt: prompt.trim() },
+      {
+        repoId: module.repoId,
+        moduleId: module.id,
+        prompt: prompt.trim(),
+        baseBranch: baseBranch ?? undefined,
+      },
       {
         onSuccess: (run) => navigate(`/runs/${run.id}`),
         onError: (error) => toast.error(error.message),
@@ -1107,6 +1120,24 @@ function RequestChangeCard({ module }: { module: Module }) {
             </button>
           ))}
         </div>
+        {workingBranch && (
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="base-branch">Base branch (PR target)</Label>
+            <BranchSelect
+              id="base-branch"
+              value={base}
+              branches={repoBranches.data?.branches}
+              loading={repoBranches.isPending}
+              onChange={setBaseBranch}
+            />
+            {base !== workingBranch && (
+              <span className="text-[11px] text-amber-600">
+                The module catalog was indexed on {workingBranch}. Planning on{" "}
+                {base} reuses it, so it may not match that branch exactly.
+              </span>
+            )}
+          </div>
+        )}
         <Button
           disabled={prompt.trim().length < 5 || create.isPending}
           onClick={submit}

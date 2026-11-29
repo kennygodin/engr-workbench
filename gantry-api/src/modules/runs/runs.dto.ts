@@ -6,11 +6,13 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { BRANCH_NAME } from '../repos/repos.dto';
 
 export class CreateChangeRunDto {
   @IsUUID()
@@ -31,6 +33,13 @@ export class CreateChangeRunDto {
   @IsString()
   @MaxLength(100)
   requestedBy?: string;
+
+  /** Branch to base the change on and open the PR against. Defaults to the repo's working branch. */
+  @IsOptional()
+  @IsString()
+  @Matches(BRANCH_NAME, { message: 'baseBranch is not a valid branch name' })
+  @MaxLength(250)
+  baseBranch?: string;
 }
 
 /** Structured "update a function" request (P17). */

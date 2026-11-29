@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
 import { exec, execOrThrow, type ExecResult } from '../../common/utils/exec';
 
-type RepoRef = { fullName: string; defaultBranch: string };
+type RepoRef = { fullName: string; workingBranch: string };
 
 const FALLBACK_AUTHOR = [
   '-c',
@@ -14,6 +14,33 @@ const FALLBACK_AUTHOR = [
   '-c',
   'user.email=gantry@localhost',
 ];
+
+const CLONE_TIMEOUT_MS = 10 * 60_000;
+const GIT_TIMEOUT_MS = 2 * 60_000;
+const PUSH_TIMEOUT_MS = 5 * 60_000;
+/** Give up on a connection that moves under 1 KB/s for a minute, instead of hanging. */
+const GIT_NETWORK = [
+  '-c',
+  'http.lowSpeedLimit=1000',
+  '-c',
+  'http.lowSpeedTime=60',
+];
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const locks = new Map<string, Promise<unknown>>();
+
+/** Runs tasks for the same key one after another (in this process). */
+function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = locks.get(key) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  const tail = run.catch(() => undefined);
+  locks.set(key, tail);
+  void tail.then(() => {
+    if (locks.get(key) === tail) locks.delete(key);
+  });
+  return run;
+}
 
 /**
  * Git working copies on this machine: one clone per repo, one worktree per run on a
@@ -40,63 +67,126 @@ export class WorkspacesService {
    */
   async syncClone(repo: RepoRef, onLine?: (line: string) => void) {
     const path = this.repoPath(repo.fullName);
-    if (!existsSync(join(path, '.git'))) {
-      await mkdir(this.config.reposDir, { recursive: true });
-      await execOrThrow(
-        'gh',
-        [
-          'repo',
-          'clone',
-          repo.fullName,
-          path,
-          '--',
-          '--depth',
-          '1',
-          '--single-branch',
-          '--branch',
-          repo.defaultBranch,
-          '--no-tags',
-          '--progress',
-        ],
-        { onLine: onLine ? throttled(onLine) : undefined },
-      );
+    // One git operation at a time per clone: concurrent fetch/reset collide on index.lock.
+    return withLock(path, async () => {
+      if (!existsSync(join(path, '.git'))) {
+        await this.cloneFresh(repo, path, onLine);
+      }
+      await this.fetchBranch(path, repo.workingBranch);
+      await this.git(path, [
+        'checkout',
+        '-q',
+        '-f',
+        '-B',
+        repo.workingBranch,
+        `origin/${repo.workingBranch}`,
+      ]);
+      await this.git(path, [
+        'reset',
+        '-q',
+        '--hard',
+        `origin/${repo.workingBranch}`,
+      ]);
+      return { path, sha: await this.git(path, ['rev-parse', 'HEAD']) };
+    });
+  }
+
+  /**
+   * First clone: partial (blobs download on demand), shallow, into a temp folder that is
+   * renamed when done, so a failed clone never leaves a half-made folder behind.
+   * Retries twice with backoff; a stalled connection is cut by git's low-speed limit.
+   */
+  private async cloneFresh(
+    repo: RepoRef,
+    path: string,
+    onLine?: (line: string) => void,
+  ) {
+    await mkdir(this.config.reposDir, { recursive: true });
+    // A folder with no .git is left over from a failed clone.
+    await rm(path, { recursive: true, force: true });
+    const temp = `${path}.cloning`;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        onLine?.(`Clone failed, retrying (${attempt}/2)…`);
+        await sleep(attempt * 5000);
+      }
+      await rm(temp, { recursive: true, force: true });
+      try {
+        await execOrThrow(
+          'git',
+          [
+            ...GIT_NETWORK,
+            'clone',
+            '--filter=blob:none',
+            '--depth',
+            '1',
+            '--single-branch',
+            '--branch',
+            repo.workingBranch,
+            '--no-tags',
+            '--progress',
+            `https://github.com/${repo.fullName}.git`,
+            temp,
+          ],
+          {
+            timeoutMs: CLONE_TIMEOUT_MS,
+            onLine: onLine ? throttled(onLine) : undefined,
+          },
+        );
+        await rename(temp, path);
+        return;
+      } catch (error) {
+        lastError = error;
+      }
     }
-    await this.git(path, [
+    await rm(temp, { recursive: true, force: true });
+    throw lastError;
+  }
+
+  /**
+   * Fetches one branch with an explicit refspec. A plain `fetch origin <branch>` in a
+   * single-branch clone only updates FETCH_HEAD, so `origin/<branch>` would not exist.
+   */
+  private fetchBranch(path: string, branch: string) {
+    return this.git(path, [
       'fetch',
       'origin',
-      repo.defaultBranch,
+      `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
       '--depth',
       '1',
       '--no-tags',
     ]);
-    await this.git(path, ['checkout', '-q', repo.defaultBranch]);
-    await this.git(path, [
-      'reset',
-      '-q',
-      '--hard',
-      `origin/${repo.defaultBranch}`,
-    ]);
-    return { path, sha: await this.git(path, ['rev-parse', 'HEAD']) };
   }
 
-  /** New branch `gantry/<run>` from the latest default branch, checked out in its own folder. */
-  async createWorktree(repo: RepoRef, runId: string) {
+  /** New branch `gantry/<run>` from the latest `baseBranch` (default: the working branch), in its own folder. */
+  async createWorktree(
+    repo: RepoRef,
+    runId: string,
+    baseBranch?: string | null,
+  ) {
     const repoPath = this.repoPath(repo.fullName);
     const path = this.worktreePath(runId);
     const branch = `gantry/${runId.slice(0, 8)}`;
     await mkdir(this.config.worktreesDir, { recursive: true });
-    await this.git(repoPath, [
-      'fetch',
-      'origin',
-      repo.defaultBranch,
-      '--depth',
-      '1',
-      '--no-tags',
-    ]);
-    const baseSha = await this.git(repoPath, [
-      'rev-parse',
-      `origin/${repo.defaultBranch}`,
-    ]);
+    return withLock(repoPath, () =>
+      this.addWorktree(
+        baseBranch || repo.workingBranch,
+        repoPath,
+        path,
+        branch,
+      ),
+    );
+  }
+
+  private async addWorktree(
+    base: string,
+    repoPath: string,
+    path: string,
+    branch: string,
+  ) {
+    await this.fetchBranch(repoPath, base);
+    const baseSha = await this.git(repoPath, ['rev-parse', `origin/${base}`]);
     if (!existsSync(path)) {
       await this.git(repoPath, [
         'worktree',
@@ -114,14 +204,16 @@ export class WorkspacesService {
   async removeWorktree(fullName: string, runId: string) {
     const path = this.worktreePath(runId);
     if (!existsSync(path)) return;
-    await exec('git', [
-      '-C',
-      this.repoPath(fullName),
-      'worktree',
-      'remove',
-      '--force',
-      path,
-    ]);
+    await withLock(this.repoPath(fullName), () =>
+      exec('git', [
+        '-C',
+        this.repoPath(fullName),
+        'worktree',
+        'remove',
+        '--force',
+        path,
+      ]),
+    );
     await rm(path, { recursive: true, force: true });
   }
 
@@ -157,8 +249,13 @@ export class WorkspacesService {
     worktree: string,
     branch: string,
     pr: { title: string; body: string },
+    baseBranch?: string | null,
   ) {
-    await this.git(worktree, ['push', '-q', '-u', 'origin', branch]);
+    await this.git(
+      worktree,
+      ['push', '-q', '-u', 'origin', branch],
+      PUSH_TIMEOUT_MS,
+    );
     const url = await execOrThrow(
       'gh',
       [
@@ -167,7 +264,7 @@ export class WorkspacesService {
         '--repo',
         repo.fullName,
         '--base',
-        repo.defaultBranch,
+        baseBranch || repo.workingBranch,
         '--head',
         branch,
         '--title',
@@ -175,7 +272,7 @@ export class WorkspacesService {
         '--body',
         pr.body,
       ],
-      { cwd: worktree },
+      { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
     );
     return url.split('\n').pop() ?? url;
   }
@@ -199,8 +296,10 @@ export class WorkspacesService {
     });
   }
 
-  private git(cwd: string, args: string[]) {
-    return execOrThrow('git', ['-C', cwd, ...args]);
+  private git(cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS) {
+    return execOrThrow('git', [...GIT_NETWORK, '-C', cwd, ...args], {
+      timeoutMs,
+    });
   }
 }
 

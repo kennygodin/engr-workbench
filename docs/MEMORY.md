@@ -22,6 +22,43 @@ finds. Work happens in phases; finish and record each phase here before starting
    buttons, spacing and empty states against the shadcn components already in use.
 5. **End-to-end check** per repo type, then update this file.
 
+**Phase 1 done (2026-11-29):** `docs/AUDIT.md` holds 43 ranked items (P0 governance → P3 UI)
+plus a suggested phase-2 order. #39–#43 are new features added at the user's request: choose a
+branch, fast and safe clone, add a repo from a local path, scaffold a new frontend or backend
+project, and several branches or sources per repo. **Decision (2026-11-29): one catalog per repo**, indexed on
+a new `workingBranch`; runs on other branches reuse it and show a warning; #43 deferred. Nothing fixed yet. Next: phase 2, starting
+with AUDIT #1–#2.
+
+**Phase 2 progress (2026-11-29):** AUDIT #1 and #2 done in `opencode.adapter.ts`. Role
+`instructions` now lead the prompt (OpenCode has no system-prompt flag). Roles run on inline
+agents passed through `OPENCODE_CONFIG_CONTENT`: `gantry-readonly` (index/plan/checker/audit)
+denies edit/write/bash/webfetch/task, so the tools are removed even under `--auto`;
+`gantry-maker` denies `git commit|push|checkout|switch|reset` and `gh`. Checked by hand:
+read-only agent could not create files; maker wrote a file and could not commit. `effort` is
+still ignored by this adapter. Next: #8–#10 + #40 (clone), then #39, #41, #13, as in
+`docs/AUDIT.md` "Suggested order".
+
+**Clone block (2026-11-29):** AUDIT #8, #9, #10 and #40 (a)(c)(d) done in `workspaces.service.ts`
+and `exec.ts`. First clone is `git clone --filter=blob:none --depth 1` into `<repo>.cloning`,
+renamed on success, 2 retries with backoff, 10 min cap. Every git call has a timeout and
+git's low-speed cut-off; `gh pr create` has one too. `syncClone`, `createWorktree` and
+`removeWorktree` share a per-repo in-process lock (not a Redis lock: it holds only while the
+worker is one process; API-side callers aren't covered). `exec` now sends SIGKILL 5 s after
+SIGTERM. Uses the existing git credential helper (no token passing). Not done: #40 (b) token
+via `gh auth token`, (e) clone progress on the repo card, (f) separate `clone` job. Next: #39
+(branch choice, fixes #12).
+
+**AUDIT #39 + #12 (2026-11-29):** `Repo.workingBranch` (backfilled from `default_branch`; migration
+`20261129090000_add_working_branch`, **not yet applied: DB was down, run `bun run db:deploy`**)
+is the branch that is cloned, indexed and used as PR base; `defaultBranch` is informational.
+`Run.baseBranch` (null = working branch) is set per change. Git fetches use an explicit refspec,
+so switching branches needs no clone delete. Re-connect no longer overwrites the branch.
+API: `GET /repos/:id/branches`, `GET /github/branches?repo=`, `PATCH /repos/:id {workingBranch}`
+(re-indexes), `branch` on connect, `baseBranch` on change runs. Web: `BranchSelect` (native
+select, swap in phase 4) in the connect dialog, repo header ("Switch and re-index"), change
+form (warns when the catalog was indexed on another branch) and run page. One catalog per repo
+holds. Not run end to end against GitHub yet. Next: #41 (local path), #13 (free-model failures).
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

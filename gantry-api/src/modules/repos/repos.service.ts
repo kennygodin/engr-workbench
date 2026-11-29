@@ -54,17 +54,33 @@ export class ReposService {
   }
 
   /** Connects a GitHub repo (or re-indexes it if already connected). */
-  async connect(fullName: string) {
+  async connect(fullName: string, branch?: string) {
     const remote = await this.github.viewRepo(fullName);
+    if (branch && branch !== remote.defaultBranch) {
+      const branches = await this.github.listBranches(
+        remote.fullName,
+        remote.defaultBranch,
+      );
+      if (!branches.includes(branch))
+        throw new BadRequestException(
+          `Branch "${branch}" doesn't exist on ${remote.fullName}`,
+        );
+    }
+    // A re-connect refreshes GitHub's default but keeps the branch already chosen.
     const repo = await this.prisma.repo.upsert({
       where: { fullName: remote.fullName },
       create: {
         fullName: remote.fullName,
         url: remote.url,
         defaultBranch: remote.defaultBranch,
+        workingBranch: branch ?? remote.defaultBranch,
         language: remote.language,
       },
-      update: { url: remote.url, defaultBranch: remote.defaultBranch },
+      update: {
+        url: remote.url,
+        defaultBranch: remote.defaultBranch,
+        ...(branch ? { workingBranch: branch } : {}),
+      },
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run };
@@ -86,6 +102,7 @@ export class ReposService {
         fullName: remote.fullName,
         url: remote.url,
         defaultBranch: remote.defaultBranch || branch,
+        workingBranch: remote.defaultBranch || branch,
         language: remote.language,
       },
       update: {
@@ -112,6 +129,7 @@ export class ReposService {
           fullName: repo.fullName,
           url: repo.url,
           defaultBranch: repo.defaultBranch,
+          workingBranch: repo.defaultBranch,
           language: repo.language,
         },
       });
@@ -359,8 +377,40 @@ export class ReposService {
       : null;
   }
 
+  /** Branches on GitHub, default first, plus which one Gantry works on. */
+  async branches(id: string) {
+    const repo = await this.get(id);
+    const branches = await this.github.listBranches(
+      repo.fullName,
+      repo.defaultBranch,
+    );
+    return {
+      defaultBranch: repo.defaultBranch,
+      workingBranch: repo.workingBranch,
+      branches,
+    };
+  }
+
   async update(id: string, dto: UpdateRepoDto) {
-    await this.get(id);
-    return this.prisma.repo.update({ where: { id }, data: dto });
+    const repo = await this.get(id);
+    const { workingBranch, ...config } = dto;
+    const switching = workingBranch && workingBranch !== repo.workingBranch;
+    if (switching) {
+      const branches = await this.github.listBranches(
+        repo.fullName,
+        repo.defaultBranch,
+      );
+      if (!branches.includes(workingBranch))
+        throw new BadRequestException(
+          `Branch "${workingBranch}" doesn't exist on ${repo.fullName}`,
+        );
+    }
+    const updated = await this.prisma.repo.update({
+      where: { id },
+      data: { ...config, ...(switching ? { workingBranch } : {}) },
+    });
+    // The catalog describes the working branch, so a switch re-indexes in place.
+    if (switching) await this.indexing.start(id);
+    return updated;
   }
 }

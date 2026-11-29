@@ -62,7 +62,7 @@ export class IndexProcessor extends WorkerHost {
         where: { id: repo.id },
         data: { status: 'cloning' },
       });
-      log(`Syncing ${repo.fullName} (${repo.defaultBranch})`);
+      log(`Syncing ${repo.fullName} (${repo.workingBranch})`);
       const clone = await this.workspaces.syncClone(repo, log);
       log(`At commit ${clone.sha.slice(0, 7)}`);
 
@@ -116,7 +116,7 @@ export class IndexProcessor extends WorkerHost {
   /** Rebuild one module/feature from the code without touching other catalog entries. */
   private async processRebuild(
     run: { id: string; scope: Prisma.JsonValue },
-    repo: { fullName: string; defaultBranch: string },
+    repo: { fullName: string; workingBranch: string },
     log: (message: string) => void,
   ) {
     const scope = parseScope(run.scope);
