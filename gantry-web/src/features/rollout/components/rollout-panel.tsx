@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthConfig } from "@/features/identity/api";
 import { toast } from "sonner";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -125,11 +126,10 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
 
           <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
             <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={Boolean(draft.enabled)}
-                onChange={(event) =>
-                  setDraft({ ...draft, enabled: event.target.checked })
+                onCheckedChange={(checked) =>
+                  setDraft({ ...draft, enabled: checked })
                 }
               />
               Auto-deploy after a merged PR
@@ -157,21 +157,19 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
             </div>
             <div className="flex flex-col justify-center gap-2 text-xs">
               <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={Boolean(draft.healthGate)}
-                  onChange={(event) =>
-                    setDraft({ ...draft, healthGate: event.target.checked })
+                  onCheckedChange={(checked) =>
+                    setDraft({ ...draft, healthGate: checked })
                   }
                 />
                 Require green health before deploy
               </label>
               <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={Boolean(draft.autoRollback)}
-                  onChange={(event) =>
-                    setDraft({ ...draft, autoRollback: event.target.checked })
+                  onCheckedChange={(checked) =>
+                    setDraft({ ...draft, autoRollback: checked })
                   }
                 />
                 Roll back automatically when health fails
@@ -199,7 +197,7 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
                 {check.isPending ? <Spinner /> : null}
                 Run health check
               </Button>
-              <span className="text-muted-foreground text-[11px]">
+              <span className="text-muted-foreground text-2xs">
                 Uses the repo&apos;s configured URL or command.
               </span>
             </div>
@@ -245,7 +243,7 @@ export function RolloutPanel({ repo }: { repo: Repo }) {
                       <TableCell className="text-xs">
                         {deployment.environment ?? "—"}
                       </TableCell>
-                      <TableCell className="font-mono text-[11px]">
+                      <TableCell className="text-2xs font-mono">
                         {deployment.sha?.slice(0, 8) ?? "—"}
                       </TableCell>
                       <TableCell className="text-xs">

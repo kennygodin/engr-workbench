@@ -22,7 +22,7 @@ export function ReviewView({ verdict }: { verdict: CheckerVerdict }) {
             >
               {comment.severity === "blocker" ? "Blocker" : "Suggestion"}
             </Badge>
-            <span className="text-muted-foreground font-mono text-[11px]">
+            <span className="text-muted-foreground text-2xs font-mono">
               {comment.file}
               {comment.line ? `:${comment.line}` : ""}
             </span>

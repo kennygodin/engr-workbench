@@ -29,7 +29,7 @@ export function PlanView({
         <ol className="mt-2 flex flex-col gap-2">
           {plan.steps.map((step, index) => (
             <li key={step.title} className="flex gap-3 border p-3">
-              <span className="bg-muted flex size-5 shrink-0 items-center justify-center text-[11px] font-semibold tabular-nums">
+              <span className="bg-muted text-2xs flex size-5 shrink-0 items-center justify-center font-semibold tabular-nums">
                 {index + 1}
               </span>
               <div className="flex min-w-0 flex-col gap-1">
@@ -38,7 +38,7 @@ export function PlanView({
                   {step.detail}
                 </span>
                 {step.files.length > 0 && (
-                  <span className="text-muted-foreground font-mono text-[11px]">
+                  <span className="text-muted-foreground text-2xs font-mono">
                     {step.files.join(", ")}
                   </span>
                 )}

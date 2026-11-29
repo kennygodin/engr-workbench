@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { RiShieldCheckLine } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -171,37 +172,23 @@ export function SecurityPage() {
 
         {report && report.findings.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <label className="text-muted-foreground text-[11px]">
-              Severity
-            </label>
-            <select
-              className="border-border bg-background h-7 border px-2 text-[11px]"
+            <label className="text-muted-foreground text-2xs">Severity</label>
+            <OptionSelect
+              size="sm"
               value={severity}
-              onChange={(event) => setSeverity(event.target.value)}
-            >
-              <option value="all">all</option>
-              {SEVERITIES.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-            <label className="text-muted-foreground ml-2 text-[11px]">
+              options={plainOptions(["all", ...SEVERITIES])}
+              onChange={setSeverity}
+            />
+            <label className="text-muted-foreground text-2xs ml-2">
               Category
             </label>
-            <select
-              className="border-border bg-background h-7 border px-2 text-[11px]"
+            <OptionSelect
+              size="sm"
               value={category}
-              onChange={(event) => setCategory(event.target.value)}
-            >
-              <option value="all">all</option>
-              {CATEGORIES.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-            <span className="text-muted-foreground ml-auto text-[11px]">
+              options={plainOptions(["all", ...CATEGORIES])}
+              onChange={setCategory}
+            />
+            <span className="text-muted-foreground text-2xs ml-auto">
               {findings.length} of {report.findings.length} findings
             </span>
           </div>
@@ -287,22 +274,22 @@ function SecurityRow({
           </Badge>
         )}
         {finding.description && (
-          <span className="text-muted-foreground block text-[11px]">
+          <span className="text-muted-foreground text-2xs block">
             {finding.description}
           </span>
         )}
         {finding.evidence && (
-          <code className="text-muted-foreground mt-1 block max-w-[420px] font-mono text-[10px] break-all">
+          <code className="text-muted-foreground text-3xs mt-1 block max-w-[420px] font-mono break-all">
             {finding.evidence}
           </code>
         )}
         {finding.recommendation && (
-          <span className="text-muted-foreground mt-1 block text-[11px]">
+          <span className="text-muted-foreground text-2xs mt-1 block">
             → {finding.recommendation}
           </span>
         )}
       </TableCell>
-      <TableCell className="font-mono text-[11px]">
+      <TableCell className="text-2xs font-mono">
         {finding.file ?? "—"}
         {finding.line ? `:${finding.line}` : ""}
       </TableCell>

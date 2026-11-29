@@ -69,7 +69,7 @@ export function SharePage() {
                 <p className="text-muted-foreground">{module.summary}</p>
                 {module.userStories.length > 0 && (
                   <div>
-                    <div className="text-[10px] font-medium tracking-wider uppercase">
+                    <div className="text-3xs font-medium tracking-wider uppercase">
                       User stories
                     </div>
                     <ul className="mt-1 flex flex-col gap-1">
@@ -83,7 +83,7 @@ export function SharePage() {
                 )}
                 {module.acceptanceCriteria.length > 0 && (
                   <div>
-                    <div className="text-[10px] font-medium tracking-wider uppercase">
+                    <div className="text-3xs font-medium tracking-wider uppercase">
                       Acceptance criteria
                     </div>
                     <ul className="mt-1 flex flex-col gap-1">
@@ -96,7 +96,7 @@ export function SharePage() {
                   </div>
                 )}
                 {module.screens.length > 0 && (
-                  <div className="text-muted-foreground font-mono text-[11px]">
+                  <div className="text-muted-foreground text-2xs font-mono">
                     {module.screens
                       .map((screen) => screen.title ?? screen.name)
                       .join(" · ")}

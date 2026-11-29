@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   RiCheckLine,
   RiPlayLine,
@@ -78,11 +79,11 @@ export function TestsPanel({ repo }: { repo: Repo }) {
           </code>
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm">
-              <input
+              <Checkbox
                 aria-label="Enable scheduled test runs"
-                type="checkbox"
+
                 checked={enabled}
-                onChange={(event) => setEnabled(event.target.checked)}
+                onCheckedChange={(checked) => setEnabled(checked)}
               />
               Enable scheduled runs
             </label>
@@ -299,7 +300,7 @@ export function TestsPanel({ repo }: { repo: Repo }) {
                   ))}
                 </div>
               )}
-              <pre className="bg-muted max-h-64 overflow-auto rounded p-2 font-mono text-[10px] whitespace-pre-wrap">
+              <pre className="bg-muted text-3xs max-h-64 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
                 {selected.output || "No output captured."}
               </pre>
             </div>

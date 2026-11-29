@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import {
   RiAddLine,
   RiDeleteBinLine,
@@ -70,8 +71,6 @@ const emptyDocument: DocumentDraft = {
   actor: "user",
 };
 
-const selectClass = "border-border bg-background h-8 border px-2 text-xs";
-
 export function RequirementsPanel({ repo }: { repo: Repo }) {
   const { actor } = useActor();
   const navigate = useNavigate();
@@ -103,6 +102,10 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
   const requirements = overview.data.requirements;
   const documents = overview.data.documents;
   const moduleList = modules.data ?? [];
+  const moduleOptions = [
+    { value: "", label: "Whole repository" },
+    ...moduleList.map((module) => ({ value: module.id, label: module.name })),
+  ];
   const stories = moduleList.flatMap((module) => [
     ...(module.userStories ?? []),
     ...(module.features ?? []).flatMap((feature) => feature.userStories ?? []),
@@ -269,23 +272,23 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
                 <TableBody>
                   {requirements.map((item) => (
                     <TableRow key={item.id}>
-                      <TableCell className="font-mono text-[11px]">
+                      <TableCell className="text-2xs font-mono">
                         {item.key}
                       </TableCell>
                       <TableCell className="max-w-[360px]">
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium">{item.title}</span>
-                          <span className="text-muted-foreground line-clamp-2 text-[11px]">
+                          <span className="text-muted-foreground text-2xs line-clamp-2">
                             {item.body}
                           </span>
                           {item.acceptanceCriteria.length > 0 ? (
-                            <span className="text-muted-foreground text-[11px]">
+                            <span className="text-muted-foreground text-2xs">
                               {item.acceptanceCriteria.length} criteria
                             </span>
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="max-w-[240px] text-[11px]">
+                      <TableCell className="text-2xs max-w-[240px]">
                         <span>{item.module?.name ?? "Whole repo"}</span>
                         {item.story ? (
                           <span className="text-muted-foreground block truncate">
@@ -311,12 +314,12 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
                       </TableCell>
                       <TableCell>
                         {item.source === "generated" ? (
-                          <span className="flex items-center gap-1 text-[11px]">
+                          <span className="text-2xs flex items-center gap-1">
                             <RiRobotLine />
                             generated
                           </span>
                         ) : (
-                          <span className="text-muted-foreground text-[11px]">
+                          <span className="text-muted-foreground text-2xs">
                             manual
                           </span>
                         )}
@@ -399,25 +402,18 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="requirement-module">Module</Label>
-                <select
+                <OptionSelect
                   id="requirement-module"
-                  className={selectClass}
                   value={requirementDraft.moduleId ?? ""}
-                  onChange={(event) =>
+                  options={moduleOptions}
+                  onChange={(moduleId) =>
                     setRequirementDraft({
                       ...requirementDraft,
-                      moduleId: event.target.value,
+                      moduleId,
                       story: "",
                     })
                   }
-                >
-                  <option value="">Whole repository</option>
-                  {moduleList.map((module) => (
-                    <option key={module.id} value={module.id}>
-                      {module.name}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="requirement-story">User story</Label>
@@ -475,21 +471,14 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="requirement-status">Status</Label>
-                <select
+                <OptionSelect
                   id="requirement-status"
-                  className={selectClass}
                   value={requirementDraft.status ?? "draft"}
-                  onChange={(event) =>
-                    setRequirementDraft({
-                      ...requirementDraft,
-                      status: event.target.value,
-                    })
+                  options={plainOptions(["draft", "approved", "implemented"])}
+                  onChange={(status) =>
+                    setRequirementDraft({ ...requirementDraft, status })
                   }
-                >
-                  <option value="draft">draft</option>
-                  <option value="approved">approved</option>
-                  <option value="implemented">implemented</option>
-                </select>
+                />
               </div>
               <div className="flex items-end gap-2 md:col-span-2">
                 <Button
@@ -584,7 +573,7 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
                               <Badge variant="secondary">generated</Badge>
                             ) : null}
                           </div>
-                          <details className="text-muted-foreground text-[11px]">
+                          <details className="text-muted-foreground text-2xs">
                             <summary className="cursor-pointer">
                               View content
                             </summary>
@@ -594,11 +583,11 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
                           </details>
                         </div>
                       </TableCell>
-                      <TableCell className="text-[11px]">{item.kind}</TableCell>
-                      <TableCell className="text-[11px]">
+                      <TableCell className="text-2xs">{item.kind}</TableCell>
+                      <TableCell className="text-2xs">
                         {item.module?.name ?? "Whole repo"}
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-[11px]">
+                      <TableCell className="text-muted-foreground text-2xs">
                         {timeAgo(item.createdAt)}
                       </TableCell>
                       <TableCell>
@@ -675,43 +664,30 @@ export function RequirementsPanel({ repo }: { repo: Repo }) {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="document-kind">Kind</Label>
-                <select
+                <OptionSelect
                   id="document-kind"
-                  className={selectClass}
                   value={documentDraft.kind ?? "requirements"}
-                  onChange={(event) =>
-                    setDocumentDraft({
-                      ...documentDraft,
-                      kind: event.target.value,
-                    })
+                  options={plainOptions([
+                    "requirements",
+                    "architecture",
+                    "user_guide",
+                    "api",
+                  ])}
+                  onChange={(kind) =>
+                    setDocumentDraft({ ...documentDraft, kind })
                   }
-                >
-                  <option value="requirements">requirements</option>
-                  <option value="architecture">architecture</option>
-                  <option value="user_guide">user_guide</option>
-                  <option value="api">api</option>
-                </select>
+                />
               </div>
               <div className="flex flex-col gap-1 md:col-span-2">
                 <Label htmlFor="document-module">Module</Label>
-                <select
+                <OptionSelect
                   id="document-module"
-                  className={selectClass}
                   value={documentDraft.moduleId ?? ""}
-                  onChange={(event) =>
-                    setDocumentDraft({
-                      ...documentDraft,
-                      moduleId: event.target.value,
-                    })
+                  options={moduleOptions}
+                  onChange={(moduleId) =>
+                    setDocumentDraft({ ...documentDraft, moduleId })
                   }
-                >
-                  <option value="">Whole repository</option>
-                  {moduleList.map((module) => (
-                    <option key={module.id} value={module.id}>
-                      {module.name}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="flex flex-col gap-1 md:col-span-2">
                 <Label htmlFor="document-content">Content (Markdown)</Label>

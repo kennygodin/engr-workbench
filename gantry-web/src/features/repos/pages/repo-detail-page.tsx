@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ConfirmAction } from "@/components/common/confirm-action";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   RiDownloadLine,
   RiErrorWarningLine,
@@ -248,7 +250,7 @@ export function RepoDetailPage() {
                           <TableCell>
                             <div className="flex flex-col">
                               <span className="font-medium">{module.name}</span>
-                              <span className="text-muted-foreground max-w-[420px] truncate text-[11px]">
+                              <span className="text-muted-foreground text-2xs max-w-[420px] truncate">
                                 {module.summary}
                               </span>
                             </div>
@@ -274,7 +276,7 @@ export function RepoDetailPage() {
                           <TableCell className="text-right tabular-nums">
                             {module.screens?.length ?? 0}
                           </TableCell>
-                          <TableCell className="text-muted-foreground max-w-[260px] truncate font-mono text-[11px]">
+                          <TableCell className="text-muted-foreground text-2xs max-w-[260px] truncate font-mono">
                             {module.paths.join(", ")}
                           </TableCell>
                         </TableRow>
@@ -417,18 +419,28 @@ function DeployPanel({ repo }: { repo: Repo }) {
             )}
           </div>
           {repo.lastDeployOutput && (
-            <pre className="bg-muted max-h-48 overflow-auto rounded p-2 font-mono text-[10px] whitespace-pre-wrap">
+            <pre className="bg-muted text-3xs max-h-48 overflow-auto rounded p-2 font-mono whitespace-pre-wrap">
               {repo.lastDeployOutput}
             </pre>
           )}
-          <Button
-            className="self-start"
-            disabled={
-              !repo.deployCommand ||
-              deploy.isPending ||
-              gate.data?.allowed === false
+          <ConfirmAction
+            trigger={
+              <Button
+                className="self-start"
+                disabled={
+                  !repo.deployCommand ||
+                  deploy.isPending ||
+                  gate.data?.allowed === false
+                }
+              >
+                {deploy.isPending ? <Spinner /> : null}
+                Deploy now
+              </Button>
             }
-            onClick={() =>
+            title="Deploy now?"
+            description="This runs the configured deploy command on the current build."
+            confirmLabel="Deploy"
+            onConfirm={() =>
               deploy.mutate(
                 { actor },
                 {
@@ -437,10 +449,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
                 },
               )
             }
-          >
-            {deploy.isPending ? <Spinner /> : null}
-            Deploy now
-          </Button>
+          />
         </CardContent>
       </Card>
 
@@ -467,10 +476,9 @@ function DeployPanel({ repo }: { repo: Repo }) {
             </span>
             {demoMode && (
               <label className="flex items-center gap-1">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={override}
-                  onChange={(event) => setOverride(event.target.checked)}
+                  onCheckedChange={(checked) => setOverride(checked)}
                 />
                 Override four-eyes
               </label>
@@ -522,16 +530,26 @@ function DeployPanel({ repo }: { repo: Repo }) {
                       {item.kind === "deploy" &&
                         item.status === "ok" &&
                         !item.rolledBackAt && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              !repo.rollbackCommand ||
-                              rollback.isPending ||
-                              needsReason ||
-                              gate.data?.allowed === false
+                          <ConfirmAction
+                            trigger={
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={
+                                  !repo.rollbackCommand ||
+                                  rollback.isPending ||
+                                  needsReason ||
+                                  gate.data?.allowed === false
+                                }
+                              >
+                                Roll back
+                              </Button>
                             }
-                            onClick={() =>
+                            title="Roll back this deployment?"
+                            description="This runs the rollback command and marks the deployment as rolled back."
+                            confirmLabel="Roll back"
+                            destructive
+                            onConfirm={() =>
                               rollback.mutate(
                                 {
                                   deploymentId: item.id,
@@ -545,9 +563,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
                                 },
                               )
                             }
-                          >
-                            Roll back
-                          </Button>
+                          />
                         )}
                     </TableCell>
                   </TableRow>
@@ -595,7 +611,7 @@ function RunConfigForm({ repo }: { repo: Repo }) {
           setConfig({ ...config, [key]: event.target.value || null })
         }
       />
-      <span className="text-muted-foreground text-[11px]">{hint}</span>
+      <span className="text-muted-foreground text-2xs">{hint}</span>
     </div>
   );
 
@@ -657,7 +673,7 @@ function RunConfigForm({ repo }: { repo: Repo }) {
             })
           }
         />
-        <span className="text-muted-foreground text-[11px]">
+        <span className="text-muted-foreground text-2xs">
           Optional fixed port; leave blank to pick a free one
         </span>
       </div>
@@ -667,12 +683,12 @@ function RunConfigForm({ repo }: { repo: Repo }) {
         "Checked live; defaults to healthCheckUrl when blank",
       )}
       <div className="flex items-center gap-2">
-        <input
+        <Checkbox
           id="runtimeCheckEnabled"
-          type="checkbox"
+
           checked={config.runtimeCheckEnabled}
-          onChange={(event) =>
-            setConfig({ ...config, runtimeCheckEnabled: event.target.checked })
+          onCheckedChange={(checked) =>
+            setConfig({ ...config, runtimeCheckEnabled: checked })
           }
         />
         <Label htmlFor="runtimeCheckEnabled">

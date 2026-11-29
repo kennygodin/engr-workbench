@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { ConfirmAction } from "@/components/common/confirm-action";
 import {
   RiAddLine,
   RiArrowRightLine,
@@ -8,6 +9,7 @@ import {
   RiRefreshLine,
 } from "@remixicon/react";
 import { useNavigate, useParams } from "react-router";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { toast } from "sonner";
 import { BranchSelect } from "@/components/branch-select";
 import { Label } from "@/components/ui/label";
@@ -156,7 +158,7 @@ export function ModuleDetailPage() {
             {data.features.length === 0 && (
               <EmptyState
                 icon={<RiFlashlightLine />}
-                title="No features found"
+                title="No features yet"
                 description="Re-index this repository to capture features."
               />
             )}
@@ -188,7 +190,7 @@ export function ModuleDetailPage() {
             ) : (
               <EmptyState
                 icon={<RiFlashlightLine />}
-                title="No endpoints found"
+                title="No endpoints yet"
               />
             )}
           </TabsContent>
@@ -210,7 +212,7 @@ export function ModuleDetailPage() {
                         <TableCell className="font-medium">
                           {screen.title ?? screen.name}
                         </TableCell>
-                        <TableCell className="font-mono text-[11px]">
+                        <TableCell className="text-2xs font-mono">
                           {screen.path}
                         </TableCell>
                         <TableCell className="text-muted-foreground whitespace-normal">
@@ -224,7 +226,7 @@ export function ModuleDetailPage() {
             ) : (
               <EmptyState
                 icon={<RiFlashlightLine />}
-                title="No screens found"
+                title="No screens yet"
                 description="Re-index this repository to capture screens."
               />
             )}
@@ -261,10 +263,7 @@ export function ModuleDetailPage() {
                 <RunsTable runs={runs.data} showRepo={false} />
               </div>
             ) : (
-              <EmptyState
-                icon={<RiPulseLine />}
-                title="No changes requested on this module yet"
-              />
+              <EmptyState icon={<RiPulseLine />} title="No changes yet" />
             )}
           </TabsContent>
         </Tabs>
@@ -430,15 +429,23 @@ function CatalogItemRow({
           manual
         </Badge>
       )}
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label={`Remove ${item.text}`}
-        disabled={pending}
-        onClick={onRemove}
-      >
-        <RiDeleteBinLine />
-      </Button>
+      <ConfirmAction
+        trigger={
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={`Remove ${item.text}`}
+            disabled={pending}
+          >
+            <RiDeleteBinLine />
+          </Button>
+        }
+        title="Remove this item?"
+        description={item.text}
+        confirmLabel="Remove"
+        destructive
+        onConfirm={onRemove}
+      />
     </li>
   );
 }
@@ -449,6 +456,10 @@ function VersionsPanel({ module }: { module: Module }) {
   const [from, setFrom] = useState<number>();
   const [to, setTo] = useState<number>();
   const list = versions.data ?? [];
+  const versionOptions = list.map((version) => ({
+    value: String(version.version),
+    label: `v${version.version}`,
+  }));
   const fromVersion =
     from ?? (list.length > 1 ? list[list.length - 2].version : undefined);
   const toVersion =
@@ -492,36 +503,26 @@ function VersionsPanel({ module }: { module: Module }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground text-[11px]">Version</span>
-        <select
-          className="border-border bg-background h-7 border px-2 text-[11px]"
-          value={fromVersion}
-          onChange={(event) => setFrom(Number(event.target.value))}
-        >
-          {list.map((version) => (
-            <option key={version.id} value={version.version}>
-              v{version.version}
-            </option>
-          ))}
-        </select>
-        <span className="text-muted-foreground text-[11px]">to</span>
-        <select
-          className="border-border bg-background h-7 border px-2 text-[11px]"
-          value={toVersion}
-          onChange={(event) => setTo(Number(event.target.value))}
-        >
-          {list.map((version) => (
-            <option key={version.id} value={version.version}>
-              v{version.version}
-            </option>
-          ))}
-        </select>
+        <span className="text-muted-foreground text-2xs">Version</span>
+        <OptionSelect
+          size="sm"
+          value={String(fromVersion)}
+          options={versionOptions}
+          onChange={(value) => setFrom(Number(value))}
+        />
+        <span className="text-muted-foreground text-2xs">to</span>
+        <OptionSelect
+          size="sm"
+          value={String(toVersion)}
+          options={versionOptions}
+          onChange={(value) => setTo(Number(value))}
+        />
         {change && (
           <Badge variant={change.changeCount ? "warning" : "default"}>
             {change.changeCount} changes
           </Badge>
         )}
-        <span className="text-muted-foreground ml-auto text-[11px]">
+        <span className="text-muted-foreground text-2xs ml-auto">
           Snapshots are captured on index and rebuild; inline edits stay on the
           current module.
         </span>
@@ -567,12 +568,12 @@ function ChangeList({ title, change }: { title: string; change: ListChange }) {
     <div className="border p-3">
       <div className="mb-2 text-xs font-medium">{title}</div>
       {change.added.map((item) => (
-        <div key={`a-${item}`} className="text-[11px] text-emerald-600">
+        <div key={`a-${item}`} className="text-2xs text-emerald-600">
           + {item}
         </div>
       ))}
       {change.removed.map((item) => (
-        <div key={`r-${item}`} className="text-[11px] text-red-600">
+        <div key={`r-${item}`} className="text-2xs text-red-600">
           − {item}
         </div>
       ))}
@@ -782,7 +783,7 @@ function EditableEndpointRow({
           {endpoint.method}
         </Badge>
       </TableCell>
-      <TableCell className="font-mono text-[11px]">{endpoint.path}</TableCell>
+      <TableCell className="text-2xs font-mono">{endpoint.path}</TableCell>
       <TableCell className="text-muted-foreground whitespace-normal">
         {endpoint.description}
       </TableCell>
@@ -972,7 +973,7 @@ function TestCaseRow({
               if (name.trim() && name !== testCase.name) onRename(name.trim());
             }}
           />
-          <span className="text-muted-foreground text-[11px]">
+          <span className="text-muted-foreground text-2xs">
             {testCase.description}
           </span>
         </div>
@@ -981,27 +982,24 @@ function TestCaseRow({
         {latest ? (
           <Badge
             variant={latest.status === "pass" ? "default" : "destructive"}
-            className="text-[10px]"
+            className="text-3xs"
           >
             {latest.status}
           </Badge>
         ) : (
-          <span className="text-muted-foreground text-[11px]">not run</span>
+          <span className="text-muted-foreground text-2xs">not run</span>
         )}
       </TableCell>
       <TableCell>
         {recording ? (
           <div className="flex flex-col gap-1">
             <div className="flex gap-1">
-              <select
-                className="border-border bg-background h-7 border px-2 text-[11px]"
+              <OptionSelect
+                size="sm"
                 value={status}
-                onChange={(event) => onStatus(event.target.value)}
-              >
-                <option value="pass">pass</option>
-                <option value="fail">fail</option>
-                <option value="skipped">skipped</option>
-              </select>
+                options={plainOptions(["pass", "fail", "skipped"])}
+                onChange={onStatus}
+              />
               <Button size="icon-xs" onClick={onRecord}>
                 Save
               </Button>
@@ -1021,9 +1019,22 @@ function TestCaseRow({
             <Button size="xs" variant="outline" onClick={onToggleRecord}>
               Record result
             </Button>
-            <Button size="icon-xs" variant="ghost" onClick={onDelete}>
-              <RiDeleteBinLine />
-            </Button>
+            <ConfirmAction
+              trigger={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Delete test case"
+                >
+                  <RiDeleteBinLine />
+                </Button>
+              }
+              title="Delete this test case?"
+              description="Its recorded results are removed too."
+              confirmLabel="Delete"
+              destructive
+              onConfirm={onDelete}
+            />
           </div>
         )}
       </TableCell>
@@ -1043,7 +1054,7 @@ function PathList({
   return (
     <div className="border">
       <div className="border-b px-3 py-2 text-xs font-medium">{title}</div>
-      <ul className="text-muted-foreground flex flex-col p-3 font-mono text-[11px]">
+      <ul className="text-muted-foreground text-2xs flex flex-col p-3 font-mono">
         {items.length ? (
           items.map((item) => <li key={item}>{item}</li>)
         ) : (
@@ -1110,14 +1121,16 @@ function RequestChangeCard({ module }: { module: Module }) {
         />
         <div className="flex flex-col gap-1">
           {EXAMPLES.map((example) => (
-            <button
+            <Button
               key={example}
               type="button"
-              className="text-muted-foreground hover:text-foreground text-left text-[11px]"
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground justify-start"
               onClick={() => setPrompt(example)}
             >
               › {example}
-            </button>
+            </Button>
           ))}
         </div>
         {workingBranch && (
@@ -1131,7 +1144,7 @@ function RequestChangeCard({ module }: { module: Module }) {
               onChange={setBaseBranch}
             />
             {base !== workingBranch && (
-              <span className="text-[11px] text-amber-600">
+              <span className="text-2xs text-amber-600">
                 The module catalog was indexed on {workingBranch}. Planning on{" "}
                 {base} reuses it, so it may not match that branch exactly.
               </span>
@@ -1146,7 +1159,7 @@ function RequestChangeCard({ module }: { module: Module }) {
           Plan this change
           <RiArrowRightLine data-icon="inline-end" />
         </Button>
-        <span className="text-muted-foreground text-[11px]">
+        <span className="text-muted-foreground text-2xs">
           Nothing touches your main branch. Work happens on a gantry/* branch.
         </span>
       </CardContent>

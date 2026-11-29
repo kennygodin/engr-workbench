@@ -177,7 +177,7 @@ function AuditRow({ item, repoId }: { item: AuditItem; repoId: string }) {
       <TableCell>
         <span className="font-medium">{item.title}</span>
         {item.evidence ? (
-          <span className="text-muted-foreground block max-w-[320px] truncate text-[11px]">
+          <span className="text-muted-foreground text-2xs block max-w-[320px] truncate">
             {item.evidence}
           </span>
         ) : null}

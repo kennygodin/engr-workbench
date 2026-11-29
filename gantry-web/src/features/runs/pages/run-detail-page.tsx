@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ConfirmAction } from "@/components/common/confirm-action";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   RiArrowRightLine,
   RiCloseCircleLine,
@@ -124,7 +126,7 @@ export function RunDetailPage() {
           />
           {isChange && data.prompt && (
             <div className="mt-6 border-t pt-4">
-              <div className="text-muted-foreground text-[10px] font-medium tracking-wider uppercase">
+              <div className="text-muted-foreground text-3xs font-medium tracking-wider uppercase">
                 Request
               </div>
               <p className="mt-1.5 text-xs whitespace-pre-wrap">
@@ -220,7 +222,7 @@ export function RunDetailPage() {
                 </TabsContent>
               )}
               <TabsContent value="tests">
-                <pre className="code-scroll bg-muted/30 max-h-[70vh] overflow-auto border p-3 font-mono text-[11.5px] leading-5 whitespace-pre-wrap">
+                <pre className="code-scroll bg-muted/30 text-2xs max-h-[70vh] overflow-auto border p-3 font-mono leading-5 whitespace-pre-wrap">
                   {data.verifyOutput || "No test output."}
                 </pre>
               </TabsContent>
@@ -308,16 +310,21 @@ function HeaderActions({ run }: { run: Run }) {
         </Button>
       )}
       {(isActive(run.status) || run.status.startsWith("awaiting")) && (
-        <Button
-          variant="destructive"
-          disabled={cancel.isPending}
-          onClick={() =>
+        <ConfirmAction
+          trigger={
+            <Button variant="destructive" disabled={cancel.isPending}>
+              <RiCloseCircleLine data-icon="inline-start" />
+              Cancel
+            </Button>
+          }
+          title="Cancel this run?"
+          description="The agent stops and the worktree is kept for inspection."
+          confirmLabel="Cancel run"
+          destructive
+          onConfirm={() =>
             cancel.mutate(undefined, { onError: (e) => toast.error(e.message) })
           }
-        >
-          <RiCloseCircleLine data-icon="inline-start" />
-          Cancel
-        </Button>
+        />
       )}
     </>
   );
@@ -357,10 +364,9 @@ function ActionBar({ run }: { run: Run }) {
       )}
       {demoMode && (
         <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={override}
-            onChange={(event) => setOverride(event.target.checked)}
+            onCheckedChange={(checked) => setOverride(checked)}
           />
           Override four-eyes
         </label>

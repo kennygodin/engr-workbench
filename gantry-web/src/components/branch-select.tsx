@@ -1,6 +1,7 @@
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { Spinner } from "@/components/ui/spinner";
 
-/** Branch picker. One place to swap for the shadcn Select in the UI pass. */
+/** Branch picker. */
 export function BranchSelect({
   id,
   value,
@@ -17,22 +18,17 @@ export function BranchSelect({
   disabled?: boolean;
 }) {
   if (loading) return <Spinner />;
-  const options = branches?.includes(value)
+  const names = branches?.includes(value)
     ? branches
     : [value, ...(branches ?? [])];
   return (
-    <select
+    <OptionSelect
       id={id}
-      className="border-border bg-background h-8 max-w-56 border px-2 font-mono text-xs"
       value={value}
+      options={plainOptions(names)}
+      onChange={onChange}
       disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {options.map((name) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-    </select>
+      className="max-w-56 font-mono"
+    />
   );
 }

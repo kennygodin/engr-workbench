@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -90,12 +91,13 @@ export function DiffViewer({ patch }: { patch: string }) {
         </div>
         <div className="code-scroll min-h-0 overflow-auto">
           {files.map((f, index) => (
-            <button
+            <Button
               key={f.path}
               type="button"
+              variant="ghost"
               onClick={() => setSelected(index)}
               className={cn(
-                "hover:bg-muted flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-mono text-[11px]",
+                "h-auto w-full justify-between gap-2 px-3 py-1.5 text-left font-mono",
                 index === selected && "bg-muted text-foreground",
               )}
             >
@@ -110,15 +112,15 @@ export function DiffViewer({ patch }: { patch: string }) {
                   −{f.deletions}
                 </span>
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>
       <div className="flex min-h-0 min-w-0 flex-col">
-        <div className="text-muted-foreground border-b px-3 py-2 font-mono text-[11px]">
+        <div className="text-muted-foreground text-2xs border-b px-3 py-2 font-mono">
           {file.path}
         </div>
-        <div className="code-scroll min-h-0 overflow-auto font-mono text-[11.5px] leading-5">
+        <div className="code-scroll text-2xs min-h-0 overflow-auto font-mono leading-5">
           <table className="w-full border-collapse">
             <tbody>
               {file.lines.map((line, index) => (

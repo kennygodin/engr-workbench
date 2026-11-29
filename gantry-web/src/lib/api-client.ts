@@ -9,6 +9,13 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Called when a non-auth request returns 401 (the session expired mid-use). */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -22,7 +29,18 @@ async function request<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
-  const data = text ? (JSON.parse(text) as unknown) : null;
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      // A proxy or gateway can answer with an HTML page; keep the status.
+      if (response.ok) throw new ApiError(response.status, "Invalid response");
+    }
+  }
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    unauthorizedHandler?.();
+  }
   if (!response.ok) {
     const message =
       (data as { message?: string | string[] } | null)?.message ??

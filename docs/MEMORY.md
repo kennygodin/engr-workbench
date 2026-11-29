@@ -15,9 +15,50 @@ rollback/merge/rollout policy, audited override when `AUTH_DEMO_MODE=true`). The
 `main.ts` and `worker.ts`; `evaluateApproval`, `authorizeRoute` and `checkOverrideAllowed` accept
 `requireFourEyes` to override it (tests use `withFourEyes()`). `/auth/config` returns
 `requireFourEyes`; the web hides the override UI unless four-eyes and demo mode are both on.
-Phase 2 is complete except #40 (b)(e)(f) and #42. Next: phase 4 (UI consistency: shadcn
-`Select` replacing native selects, starting with `components/branch-select.tsx`), then phase 5
-(end-to-end check per repo type).
+Phase 2 is complete except #40 (b)(e)(f) and #42.
+
+### Phase 4 done (2026-11-29): UI consistency (AUDIT #30–#35, #38)
+
+Added shadcn `select`, `checkbox`, `switch`, `radio-group`, `alert-dialog` (base-lyra, Base UI).
+All 19 native `<select>` now use `components/common/option-select.tsx` (`OptionSelect`,
+`plainOptions`); `BranchSelect` wraps it. All 10 native checkboxes use `ui/checkbox`. Delete
+story/criterion/test case, cancel run, Deploy now and Roll back go through
+`components/common/confirm-action.tsx` (`ConfirmAction`). `api-client` has
+`setUnauthorizedHandler`: a 401 on a non-`/auth/` call clears the session so `RequireAuth` sends
+the person to `/login`; a non-JSON error body no longer throws `SyntaxError`. Live log batches
+events per 100 ms, keeps the newest 2000, memoises lines and debounces the query invalidations
+(`runs/api.ts`). Type scale `text-2xs`/`text-3xs` in `index.css` replaces `text-[11px]`/`[10px]`;
+the two raw `<button>`s are `Button`. Empty-state titles read "No X yet" (`EmptyState` already
+wraps `ui/empty`, so #34 needed only the wording). `RadioGroup`/`Switch` are installed but unused.
+**Not done:** #36 (splitting `module-detail-page.tsx`, `requirements-panel.tsx`,
+`repo-detail-page.tsx`; moved to phase 7). Typecheck, build and prettier pass. Checked in a
+browser 2026-11-29: branch select, module select with the `""` "Whole repository" option, status
+select, remove-story confirm dialog (Keep leaves the row), empty-state wording. The select popup
+is `w-auto max-w-md min-w-(--anchor-width)` so long branch names are not clipped.
+
+### Phase 5 progress (2026-11-29): end-to-end per repo type
+
+Baseline: migrations applied, `bun run check` 169 pass. Single-human approval (no actor body; the
+approve endpoints reject `actor`). Each run went plan → approve → maker → checker → verify →
+awaiting change approval with free OpenCode models:
+- **Local-only backend** (`POST /repos/local`, Node + `node --test`): indexed in about 1 min;
+  plan 30 s; change + checker + verify about 1 min; approve → `pr_opened local:<path>#gantry/<id>`.
+  The branch was pushed into the source folder; its `main` was untouched. PASS.
+- **GitHub backend** (`kennygodin/nest-fintech`, NestJS + jest): `GET /health` + unit test, verify
+  green (9 tests). Approved → PR opened: `kennygodin/nest-fintech#24` (base `main`, author the
+  human, no attribution lines). PASS. Flaw: PR title and commit message are the prompt cut off
+  mid-word ("…unit te…"); move to phase 6.
+- **GitHub frontend** (`QUICKEX-CARD-PORTAL-FRONTEND`, Vite): README change, `npm run build`
+  verify green. Cancelled before approval so no PR opens on a WAYA repo. PASS to that point.
+Observation: the worker runs one run at a time (the second run waited about 4 min in `queued`).
+Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
+
+### Later phases (decided 2026-11-29)
+
+- **Phase 6, leftovers:** truncated PR title/commit message, AUDIT #42 (new-project scaffold + dialog), #40 (b)(e)(f), #13 if still
+  open, the "Minor" list in `docs/AUDIT.md`, and anything phase 5 finds that is not a blocker.
+- **Phase 7, structure:** #36 (split oversized page files), #43 (several branches per repo,
+  only if needed).
 
 ### Agent architecture (2026-11-29 refactor)
 

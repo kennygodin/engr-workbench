@@ -162,7 +162,7 @@ export function ConnectRepoDialog({
                         )}
                         {repo.fullName}
                       </span>
-                      <span className="text-muted-foreground truncate text-[11px]">
+                      <span className="text-muted-foreground text-2xs truncate">
                         {[
                           repo.language,
                           repo.defaultBranch,
@@ -301,7 +301,7 @@ function LocalRepoForm({ onAdded }: { onAdded: (repoId: string) => void }) {
               Add repository
             </Button>
           </div>
-          <span className="text-muted-foreground text-[11px]">
+          <span className="text-muted-foreground text-2xs">
             Your folder is only read. Agents work in Gantry&apos;s own clone.
           </span>
         </div>

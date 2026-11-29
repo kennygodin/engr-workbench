@@ -56,7 +56,7 @@ export function RunsPage() {
         ) : runs.error ? (
           <ErrorBlock error={runs.error} />
         ) : runs.data.filter(match).length === 0 ? (
-          <EmptyState icon={<RiPulseLine />} title="No runs here" />
+          <EmptyState icon={<RiPulseLine />} title="No runs yet" />
         ) : (
           <div className="border">
             <RunsTable runs={runs.data.filter(match)} />

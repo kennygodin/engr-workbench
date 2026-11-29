@@ -82,7 +82,7 @@ export function EditableDiffView({ run }: { run: Run }) {
         aria-label="Review diff patch"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        className="code-scroll min-h-[420px] flex-1 font-mono text-[11.5px] leading-5 whitespace-pre"
+        className="code-scroll text-2xs min-h-[420px] flex-1 font-mono leading-5 whitespace-pre"
       />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => setEditing(false)}>
