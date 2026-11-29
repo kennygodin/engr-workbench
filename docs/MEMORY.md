@@ -131,6 +131,15 @@ every index and rebuild, stored with `TestCase.source = 'index'` (migration
 Scanning the existing B2B catalog gave 75 cases across 11 modules. Stories, criteria and screens
 for already-indexed modules need a re-index (model call); the new test cases do not.
 
+### Readable model errors (2026-11-29)
+
+A run showed "Model unavailable ({"type":"step_start",...". That text was the first of the last
+five stdout lines, not the error. `agents/opencode-errors.ts` `openCodeErrorMessage` now pulls the
+`error` event (status, type, message) out of OpenCode's JSON output, so retry notes, run errors and
+repo errors say e.g. "HTTP 503: ..." or "HTTP 401: provider.auth: No valid API key". The retry
+itself is unchanged: transient failures (429, 5xx, network) retry after 10 s, 30 s and 60 s, and a
+success carries on as if nothing happened.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.

@@ -10,6 +10,7 @@ import {
   type EngineResult,
 } from './agent-adapter';
 import { parseStructured } from './structured-output';
+import { openCodeErrorMessage } from './opencode-errors';
 
 /**
  * Runs a role on the OpenCode CLI: free models, an agent harness (read/edit/
@@ -131,14 +132,16 @@ export class OpenCodeEngine implements AgentEngine {
         ? 'Cancelled'
         : result.timedOut
           ? `Timed out after ${Math.round(this.config.agent.timeoutMs / 60000)} minutes`
-          : (
-              result.stderr.trim() ||
-              result.stdout.trim() ||
-              `opencode exited with code ${result.code}`
-            )
-              .split('\n')
-              .slice(-5)
-              .join('\n') || `opencode exited with code ${result.code}`;
+          : (openCodeErrorMessage(result.stdout) ??
+              (
+                result.stderr.trim() ||
+                result.stdout.trim() ||
+                `opencode exited with code ${result.code}`
+              )
+                .split('\n')
+                .slice(-5)
+                .join('\n')) ||
+            `opencode exited with code ${result.code}`;
       this.logger.error(`${input.role} agent failed: ${reason}`);
       return {
         result: {
