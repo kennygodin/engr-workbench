@@ -1,73 +1,34 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { ExecResult } from '../../common/utils/exec';
-import { abortContext, exec } from '../../common/utils/exec';
+import { exec } from '../../common/utils/exec';
 import { gantryConfig } from '../../config';
 import {
-  type AgentAdapter,
+  type AgentEngine,
   type AgentRole,
   type AgentRunInput,
-  type AgentRunResult,
+  type EngineResult,
 } from './agent-adapter';
-import { checkerSchema, indexSchema, planSchema, auditSchema } from './schemas';
+import { parseStructured } from './structured-output';
 
 /**
  * Runs a role on the OpenCode CLI: free models, an agent harness (read/edit/
  * grep/bash) and no API key. `--auto` lets it work without a person in the loop.
  */
 @Injectable()
-export class OpenCodeAdapter implements AgentAdapter {
+export class OpenCodeEngine implements AgentEngine {
   readonly id = 'opencode';
-  private readonly logger = new Logger(OpenCodeAdapter.name);
+  private readonly logger = new Logger(OpenCodeEngine.name);
 
   constructor(
     @Inject(gantryConfig.KEY)
     private readonly config: ConfigType<typeof gantryConfig>,
   ) {}
 
-  async run(input: AgentRunInput): Promise<AgentRunResult> {
-    let followUp: { sessionId: string; prompt: string } | undefined;
-    let parseRetries = 0;
-    let transientRetries = 0;
-    for (;;) {
-      const { result, retry, sessionId } = await this.runOnce(input, followUp);
-      if (result.ok) return result;
-      // A cancelled run must not be retried.
-      if (abortContext.getStore()?.aborted) return result;
-      if (retry && parseRetries < MAX_PARSE_RETRIES) {
-        // The model answered but not in the schema: say what was wrong and ask again.
-        parseRetries++;
-        // Continue the same session: the agent keeps what it already read and only has to
-        // restate the answer, instead of exploring the repo again from scratch.
-        followUp = sessionId
-          ? {
-              sessionId,
-              prompt: `Your previous response was not valid JSON matching the schema. ${retry}. Do not read or change anything else. Reply with only the JSON object that matches the schema.`,
-            }
-          : undefined;
-        continue;
-      }
-      if (
-        !retry &&
-        transientRetries < TRANSIENT_BACKOFF_MS.length &&
-        isTransientError(result.error ?? result.summary)
-      ) {
-        // Free models rate-limit and drop connections: wait, then run the same task again.
-        const delay = TRANSIENT_BACKOFF_MS[transientRetries++];
-        const message = `Model unavailable (${(result.error ?? '').split('\n')[0].slice(0, 120)}). Retrying in ${Math.round(delay / 1000)}s (${transientRetries}/${TRANSIENT_BACKOFF_MS.length}).`;
-        this.logger.warn(`${input.role}: ${message}`);
-        input.onEvent({ type: 'text', message });
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        continue;
-      }
-      return result;
-    }
-  }
-
-  private async runOnce(
+  async runOnce(
     input: AgentRunInput,
     followUp?: { sessionId: string; prompt: string },
-  ): Promise<{ result: AgentRunResult; retry?: string; sessionId?: string }> {
+  ): Promise<EngineResult> {
     const prompt = input.prompt;
     let sessionId: string | undefined;
     let text = '';
@@ -89,7 +50,7 @@ export class OpenCodeAdapter implements AgentAdapter {
     let result: ExecResult;
     try {
       result = await exec(
-        this.config.opencodeBin,
+        this.config.agent.opencode.bin,
         [
           'run',
           '--standalone',
@@ -106,7 +67,7 @@ export class OpenCodeAdapter implements AgentAdapter {
           // On stdin: one argv entry is capped at 128 KB on Linux, and a diff can pass that.
           stdin: fullPrompt,
           cwd: input.cwd,
-          timeoutMs: this.config.agentTimeoutMs,
+          timeoutMs: this.config.agent.timeoutMs,
           env: { OPENCODE_CONFIG_CONTENT: OPENCODE_CONFIG },
           onLine: (line, stream) => {
             if (stream !== 'stdout') return;
@@ -169,7 +130,7 @@ export class OpenCodeAdapter implements AgentAdapter {
       const reason = result.aborted
         ? 'Cancelled'
         : result.timedOut
-          ? `Timed out after ${Math.round(this.config.agentTimeoutMs / 60000)} minutes`
+          ? `Timed out after ${Math.round(this.config.agent.timeoutMs / 60000)} minutes`
           : (
               result.stderr.trim() ||
               result.stdout.trim() ||
@@ -226,29 +187,17 @@ export class OpenCodeAdapter implements AgentAdapter {
   private modelFor(role: AgentRole): string {
     switch (role) {
       case 'index':
-        return this.config.agentModelIndex;
+        return this.config.agent.models.index;
       case 'plan':
-        return this.config.agentModelPlan;
+        return this.config.agent.models.plan;
       case 'maker':
-        return this.config.agentModelMaker;
+        return this.config.agent.models.maker;
       case 'checker':
-        return this.config.agentModelChecker;
+        return this.config.agent.models.checker;
       case 'audit':
-        return this.config.agentModelAudit;
+        return this.config.agent.models.audit;
     }
   }
-}
-
-const MAX_PARSE_RETRIES = 2;
-/** Waits before each retry of a transient model failure. */
-const TRANSIENT_BACKOFF_MS = [10_000, 30_000, 60_000];
-
-/** Rate limits, overload and dropped connections: worth retrying. A timeout is not (it already cost 20 minutes). */
-export function isTransientError(message: string | undefined): boolean {
-  if (!message || /timed out after/i.test(message)) return false;
-  return /\b429\b|rate.?limit|too many requests|overload|\b50[0234]\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network|temporarily|unavailable|quota/i.test(
-    message,
-  );
 }
 
 /**
@@ -330,107 +279,6 @@ function parseEvent(line: string): OpenCodeEvent | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Zod schema for a role, for structured output. Roles without one return raw JSON. */
-function roleSchema(role: AgentRole) {
-  switch (role) {
-    case 'index':
-      return indexSchema;
-    case 'plan':
-      return planSchema;
-    case 'checker':
-      return checkerSchema;
-    case 'audit':
-      return auditSchema;
-    default:
-      return undefined;
-  }
-}
-
-/**
- * Find the structured answer. Sources in order (final message, all text, JSON the
- * agent wrote to files); in each, try the whole text, fenced blocks (last first)
- * and every top-level {...} object. First one that passes the role's schema wins.
- */
-function parseStructured(
-  role: AgentRole,
-  sources: string[],
-): { value?: unknown; error?: string } {
-  const schema = roleSchema(role);
-  let firstError: string | undefined;
-  let sawJson = false;
-  for (const source of sources) {
-    for (const candidate of jsonCandidates(source)) {
-      let value: unknown;
-      try {
-        value = parseLenient(candidate);
-      } catch (error) {
-        firstError ??= `not_valid_json: ${error instanceof Error ? error.message : String(error)}`;
-        continue;
-      }
-      sawJson = true;
-      if (!schema) return { value };
-      const parsed = schema.safeParse(value);
-      if (parsed.success) return { value: parsed.data };
-      firstError = `schema_mismatch: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`;
-    }
-  }
-  if (!sawJson && !firstError) return { error: 'no_structured_output' };
-  return { error: firstError ?? 'no_structured_output' };
-}
-
-/** JSON.parse, retried with lone backslashes escaped: models write regexes like "\\d" unescaped. */
-function parseLenient(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    // Keep valid escape pairs as they are; double any other backslash.
-    const repaired = text.replace(/\\(["\\/bfnrtu])|\\/g, (pair, valid) =>
-      valid ? pair : '\\\\',
-    );
-    if (repaired === text) throw error;
-    return JSON.parse(repaired);
-  }
-}
-
-function jsonCandidates(text: string): string[] {
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  const out = [trimmed];
-  const fenced = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map(
-    (match) => match[1].trim(),
-  );
-  out.push(...fenced.reverse());
-  out.push(...topLevelObjects(trimmed).reverse());
-  return [...new Set(out)].filter(Boolean);
-}
-
-/** Balanced top-level {...} spans, skipping braces inside strings. */
-function topLevelObjects(text: string): string[] {
-  const spans: string[] = [];
-  let depth = 0;
-  let start = -1;
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"' && depth > 0) inString = true;
-    else if (ch === '{') {
-      if (depth === 0) start = i;
-      depth++;
-    } else if (ch === '}' && depth > 0) {
-      depth--;
-      if (depth === 0) spans.push(text.slice(start, i + 1));
-    }
-  }
-  return spans;
 }
 
 /** One readable line per tool call for the live log. */

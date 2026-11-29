@@ -32,6 +32,27 @@ export interface AgentAdapter {
   run(input: AgentRunInput): Promise<AgentRunResult>;
 }
 
+/** One attempt on one engine. `retry` is set when the answer wasn't valid structured output. */
+export type EngineResult = {
+  result: AgentRunResult;
+  retry?: string;
+  /** Lets a retry continue the same conversation instead of starting over. */
+  sessionId?: string;
+};
+
+/**
+ * An agent harness (OpenCode CLI, Claude Agent SDK, ...). It runs a single attempt and
+ * knows nothing about retries or backoff: `ResilientAgent` wraps it for that. The model
+ * provider (free models, Anthropic, Waya) is configuration, not a new engine.
+ */
+export interface AgentEngine {
+  readonly id: string;
+  runOnce(
+    input: AgentRunInput,
+    followUp?: { sessionId: string; prompt: string },
+  ): Promise<EngineResult>;
+}
+
 export const AGENT_ADAPTER = Symbol('AGENT_ADAPTER');
 
 /** Tools each role may use. Only the maker can change files or run commands. */

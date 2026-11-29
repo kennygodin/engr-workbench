@@ -4,16 +4,17 @@ import { query, type SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { gantryConfig } from '../../config';
 import {
   ROLE_TOOLS,
-  type AgentAdapter,
+  type AgentEngine,
   type AgentRunInput,
-  type AgentRunResult,
+  type EngineResult,
 } from './agent-adapter';
+import { abortContext } from '../../common/utils/exec';
 
 /** Runs a role on the Claude Agent SDK (the Claude Code harness), inside the given folder. */
 @Injectable()
-export class ClaudeSdkAdapter implements AgentAdapter {
+export class ClaudeSdkEngine implements AgentEngine {
   readonly id = 'claude-sdk';
-  private readonly logger = new Logger(ClaudeSdkAdapter.name);
+  private readonly logger = new Logger(ClaudeSdkEngine.name);
 
   constructor(
     @Inject(gantryConfig.KEY)
@@ -24,13 +25,18 @@ export class ClaudeSdkAdapter implements AgentAdapter {
       delete process.env.ANTHROPIC_API_KEY;
   }
 
-  async run(input: AgentRunInput): Promise<AgentRunResult> {
+  async runOnce(input: AgentRunInput): Promise<EngineResult> {
     const tools = ROLE_TOOLS[input.role];
     const abortController = new AbortController();
     const timer = setTimeout(
       () => abortController.abort(),
-      this.config.agentTimeoutMs,
+      this.config.agent.timeoutMs,
     );
+    // A cancelled run stops the SDK too.
+    const cancel = abortContext.getStore();
+    const onCancel = () => abortController.abort();
+    cancel?.addEventListener('abort', onCancel, { once: true });
+    if (cancel?.aborted) onCancel();
     let result: SDKResultMessage | undefined;
 
     try {
@@ -38,7 +44,7 @@ export class ClaudeSdkAdapter implements AgentAdapter {
         prompt: input.prompt,
         options: {
           cwd: input.cwd,
-          model: this.config.agentModel,
+          model: this.config.agent.models.default,
           effort: input.effort ?? 'medium',
           tools,
           allowedTools: tools,
@@ -51,8 +57,8 @@ export class ClaudeSdkAdapter implements AgentAdapter {
             preset: 'claude_code',
             append: input.instructions,
           },
-          maxTurns: this.config.agentMaxTurns,
-          maxBudgetUsd: this.config.agentMaxBudgetUsd,
+          maxTurns: this.config.agent.maxTurns,
+          maxBudgetUsd: this.config.agent.maxBudgetUsd,
           abortController,
           ...(input.outputSchema
             ? {
@@ -84,57 +90,71 @@ export class ClaudeSdkAdapter implements AgentAdapter {
         }
       }
     } catch (error) {
-      const reason = abortController.signal.aborted
-        ? `Timed out after ${Math.round(this.config.agentTimeoutMs / 60000)} minutes`
-        : error instanceof Error
-          ? error.message
-          : String(error);
+      const reason = cancel?.aborted
+        ? 'Cancelled'
+        : abortController.signal.aborted
+          ? `Timed out after ${Math.round(this.config.agent.timeoutMs / 60000)} minutes`
+          : error instanceof Error
+            ? error.message
+            : String(error);
       this.logger.error(`${input.role} agent failed: ${reason}`);
       return {
-        ok: false,
-        summary: reason,
-        error: reason,
-        costUsd: result?.total_cost_usd ?? 0,
-        numTurns: result?.num_turns ?? 0,
+        result: {
+          ok: false,
+          summary: reason,
+          error: reason,
+          costUsd: result?.total_cost_usd ?? 0,
+          numTurns: result?.num_turns ?? 0,
+        },
       };
     } finally {
       clearTimeout(timer);
+      cancel?.removeEventListener('abort', onCancel);
     }
 
     if (!result) {
       return {
-        ok: false,
-        summary: 'Agent ended without a result',
-        error: 'no_result',
-        costUsd: 0,
-        numTurns: 0,
+        result: {
+          ok: false,
+          summary: 'Agent ended without a result',
+          error: 'no_result',
+          costUsd: 0,
+          numTurns: 0,
+        },
       };
     }
     if (result.subtype !== 'success') {
       const reason = [result.subtype, ...result.errors].join(': ');
       return {
-        ok: false,
-        summary: reason,
-        error: reason,
-        costUsd: result.total_cost_usd,
-        numTurns: result.num_turns,
+        result: {
+          ok: false,
+          summary: reason,
+          error: reason,
+          costUsd: result.total_cost_usd,
+          numTurns: result.num_turns,
+        },
       };
     }
     if (input.outputSchema && result.structured_output === undefined) {
       return {
-        ok: false,
-        summary: 'Agent did not return the required JSON',
-        error: 'no_structured_output',
-        costUsd: result.total_cost_usd,
-        numTurns: result.num_turns,
+        result: {
+          ok: false,
+          summary: 'Agent did not return the required JSON',
+          error: 'no_structured_output',
+          costUsd: result.total_cost_usd,
+          numTurns: result.num_turns,
+        },
+        retry: 'no_structured_output',
       };
     }
     return {
-      ok: !result.is_error,
-      summary: result.result,
-      structured: result.structured_output,
-      costUsd: result.total_cost_usd,
-      numTurns: result.num_turns,
+      result: {
+        ok: !result.is_error,
+        summary: result.result,
+        structured: result.structured_output,
+        costUsd: result.total_cost_usd,
+        numTurns: result.num_turns,
+      },
     };
   }
 }

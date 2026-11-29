@@ -5,6 +5,17 @@
 
 ## 0. Resume here (fresh session)
 
+### Agent architecture (2026-11-29 refactor)
+
+The pipeline only sees `AGENT_ADAPTER`, a `ResilientAgent` (`agents/resilient-agent.ts`: bad-JSON
+retry in the same session, backoff on 429/network, no retry when cancelled) around one
+`AgentEngine` (`agents/opencode.engine.ts` or `claude-sdk.engine.ts`, one attempt each; shared
+output parsing in `structured-output.ts`). Config is `config.agent` (`driver`, `models.*`,
+`timeoutMs`, `opencode.bin`; env names unchanged). A new model provider (Anthropic, Waya AI) is
+a model string; a new engine is one class implementing `AgentEngine` plus an entry in
+`agents.module.ts`. Earlier notes below that mention `opencode.adapter.ts` now live in
+`opencode.engine.ts` / `resilient-agent.ts`.
+
 ### NEXT SESSION — start here (updated 2026-11-29)
 
 **Goal of the next work:** full audit of gantry-api, the worker and gantry-web, then fix what it
