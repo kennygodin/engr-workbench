@@ -589,6 +589,8 @@ export type AuditReport = {
   id: string;
   repoId: string;
   summary: string | null;
+  /** Set when the audit job failed. */
+  error: string | null;
   createdAt: string;
   items: AuditItem[];
 };

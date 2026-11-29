@@ -62,6 +62,15 @@ export class AuditService {
     });
   }
 
+  async markFailed(reportId: string, message: string) {
+    await this.prisma.auditReport
+      .update({
+        where: { id: reportId },
+        data: { error: message.slice(0, 1000) },
+      })
+      .catch(() => undefined);
+  }
+
   /**
    * Worker: read-only deterministic audit of the clone (P9). No model call or network
    * access, so a scorecard is always produced even when free models are rate-limited.
@@ -83,7 +92,7 @@ export class AuditService {
     await this.prisma.$transaction([
       this.prisma.auditReport.update({
         where: { id: reportId },
-        data: { summary: result.summary },
+        data: { summary: result.summary, error: null },
       }),
       this.prisma.auditItem.deleteMany({ where: { reportId } }),
       this.prisma.auditItem.createMany({

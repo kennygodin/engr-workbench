@@ -773,6 +773,8 @@ model AuditReport {
   repoId    String     @map("repo_id") @db.Uuid
   /// One-line result of the deterministic audit engine (P9).
   summary   String?
+  /// Set when the audit job failed, so the page shows a failure instead of "running" forever.
+  error     String?
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   items     AuditItem[]
 

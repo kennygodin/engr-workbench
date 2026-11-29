@@ -1,9 +1,12 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { slugify } from '../../common/utils/slug';
 import type { Prisma } from '../../generated/prisma/client';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  PrismaService,
+  TX_OPTIONS,
+} from '../../infrastructure/prisma/prisma.service';
 import {
   QUEUES,
   type RunJob,
@@ -28,7 +31,7 @@ import {
 } from '../pipeline/prompts';
 
 /** Clones a repo and maps it into modules, features and endpoints. */
-@Processor(QUEUES.INDEX, { concurrency: 1 })
+@Processor(QUEUES.INDEX, { concurrency: 1, maxStalledCount: 0 })
 export class IndexProcessor extends WorkerHost {
   private readonly logger = new Logger(IndexProcessor.name);
 
@@ -41,6 +44,27 @@ export class IndexProcessor extends WorkerHost {
     @Inject(AGENT_ADAPTER) private readonly agent: AgentAdapter,
   ) {
     super();
+  }
+
+  /** A stalled job (worker restarted mid-index) must not leave the repo "indexing" forever. */
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job<RunJob> | undefined, error: Error) {
+    const runId = job?.data?.runId;
+    if (!runId) return;
+    const message = `Interrupted: ${error.message}. Re-index the repo.`;
+    const failed = await this.state.setStatusIf(
+      runId,
+      ['queued', 'indexing'],
+      'failed',
+      { error: message },
+    );
+    if (!failed) return;
+    const run = await this.prisma.run.findUnique({ where: { id: runId } });
+    if (run?.kind === 'index')
+      await this.prisma.repo.update({
+        where: { id: run.repoId },
+        data: { status: 'failed', error: message },
+      });
   }
 
   async process(job: Job<RunJob>) {
@@ -56,6 +80,7 @@ export class IndexProcessor extends WorkerHost {
     // P6: a rebuild run touches one module (or one feature) only.
     if (run.kind === 'rebuild') return this.processRebuild(run, repo, log);
 
+    let step: { id: string } | undefined;
     try {
       await this.state.setStatus(runId, 'indexing');
       await this.prisma.repo.update({
@@ -70,7 +95,8 @@ export class IndexProcessor extends WorkerHost {
         where: { id: repo.id },
         data: { status: 'indexing', localPath: clone.path },
       });
-      const step = await this.state.startStep(runId, 'index');
+      step = await this.state.startStep(runId, 'index');
+      const stepId = step.id;
       const result = await this.agent.run({
         role: 'index',
         cwd: clone.path,
@@ -79,14 +105,14 @@ export class IndexProcessor extends WorkerHost {
         outputSchema: toOutputSchema(indexSchema),
         effort: 'medium',
         onEvent: (event) =>
-          void this.events.emit(runId, { ...event, stepId: step.id }),
+          void this.events.emit(runId, { ...event, stepId: stepId }),
       });
       const parsed = result.ok
         ? indexSchema.safeParse(result.structured)
         : undefined;
       if (!parsed?.success) {
         const reason = result.error ?? 'Index output did not match the schema';
-        await this.state.finishStep(runId, step.id, {
+        await this.state.finishStep(runId, stepId, {
           ok: false,
           summary: reason,
           costUsd: result.costUsd,
@@ -95,7 +121,7 @@ export class IndexProcessor extends WorkerHost {
       }
 
       await this.saveIndex(repo.id, parsed.data, clone.sha);
-      await this.state.finishStep(runId, step.id, {
+      await this.state.finishStep(runId, stepId, {
         ok: true,
         summary: `Found ${parsed.data.modules.length} modules (${parsed.data.language})`,
         costUsd: result.costUsd,
@@ -104,6 +130,11 @@ export class IndexProcessor extends WorkerHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Index ${runId} failed: ${message}`);
+      // A step left "running" (e.g. saving the index threw after the agent finished) would stay so forever.
+      if (step)
+        await this.state
+          .finishStep(runId, step.id, { ok: false, summary: message })
+          .catch(() => undefined);
       await this.prisma.repo.update({
         where: { id: repo.id },
         data: { status: 'failed', error: message },
@@ -120,19 +151,20 @@ export class IndexProcessor extends WorkerHost {
     log: (message: string) => void,
   ) {
     const scope = parseScope(run.scope);
-    const module = await this.prisma.module.findUnique({
-      where: { id: scope.moduleId },
-      include: { repo: true },
-    });
-    if (!module) throw new Error('Rebuild target module no longer exists');
-    const feature = scope.featureId
-      ? await this.prisma.feature.findUnique({
-          where: { id: scope.featureId },
-        })
-      : null;
-    const step = await this.state.startStep(run.id, 'index');
-
+    let stepId: string | undefined;
     try {
+      const module = await this.prisma.module.findUnique({
+        where: { id: scope.moduleId },
+        include: { repo: true },
+      });
+      if (!module) throw new Error('Rebuild target module no longer exists');
+      const feature = scope.featureId
+        ? await this.prisma.feature.findUnique({
+            where: { id: scope.featureId },
+          })
+        : null;
+      const step = await this.state.startStep(run.id, 'index');
+      stepId = step.id;
       await this.state.setStatus(run.id, 'indexing');
       log(`Rebuilding ${module.name}${feature ? ` / ${feature.name}` : ''}`);
       const clone = await this.workspaces.syncClone(repo, log);
@@ -185,6 +217,10 @@ export class IndexProcessor extends WorkerHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Rebuild ${run.id} failed: ${message}`);
+      if (stepId)
+        await this.state
+          .finishStep(run.id, stepId, { ok: false, summary: message })
+          .catch(() => undefined);
       await this.events.emit(run.id, { type: 'error', message });
       await this.state.setStatus(run.id, 'failed', { error: message });
     }
@@ -315,7 +351,7 @@ export class IndexProcessor extends WorkerHost {
           testFiles: saved.testFiles,
         },
       });
-    });
+    }, TX_OPTIONS);
   }
 
   /**
@@ -448,7 +484,7 @@ export class IndexProcessor extends WorkerHost {
           data: { isDeleted: true },
         });
       }
-    });
+    }, TX_OPTIONS);
   }
 }
 

@@ -4,7 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  PrismaService,
+  TX_OPTIONS,
+} from '../../infrastructure/prisma/prisma.service';
 import { uniqueSlug } from './catalog.slug';
 import { ActivityService } from '../activity';
 import { IndexingService } from '../indexing';
@@ -467,7 +470,7 @@ export class CatalogService {
           });
         }
       }
-    });
+    }, TX_OPTIONS);
     return normalized;
   }
 

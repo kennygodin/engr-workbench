@@ -11,7 +11,10 @@ import type {
   Repo,
   Run,
 } from '../../generated/prisma/client';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  PrismaService,
+  TX_OPTIONS,
+} from '../../infrastructure/prisma/prisma.service';
 import {
   AGENT_ADAPTER,
   checkerSchema,
@@ -295,7 +298,7 @@ export class PipelineService {
             },
           });
         }
-      });
+      }, TX_OPTIONS);
 
       const summary = `Generated ${seeds.length} requirements and ${documents.length} documents: ${parsed.data.summary}`;
       await this.state.finishStep(runId, step.id, {

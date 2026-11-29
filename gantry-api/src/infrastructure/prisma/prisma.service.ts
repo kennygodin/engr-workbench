@@ -28,3 +28,9 @@ export class PrismaService
     await this.$disconnect();
   }
 }
+
+/**
+ * Options for large interactive transactions (indexing a big repo writes hundreds of rows).
+ * Prisma's default of 5 s closes them with "Transaction already closed".
+ */
+export const TX_OPTIONS = { maxWait: 10_000, timeout: 120_000 } as const;
