@@ -9,6 +9,7 @@ export const QUEUES = {
   RUNTIME_SECURITY: 'runtime_security',
   TESTS: 'tests',
   REPO_SYNC: 'repo_sync',
+  DEPLOY: 'deploy',
 } as const;
 
 export const PIPELINE_JOBS = {
@@ -18,6 +19,7 @@ export const PIPELINE_JOBS = {
   GENERATE: 'generate',
 } as const;
 
+export type DeployJob = { deploymentId: string };
 export type RunJob = { runId: string };
 export type AuditJob = { reportId: string };
 export type SecurityJob = { reportId: string };

@@ -630,6 +630,8 @@ model Deployment {
   /// True when a person approved their own action; the reason is logged in ActivityLog.
   override     Boolean   @default(false)
   reason       String?
+  /// For a rollback: the deployment being reversed.
+  rollbackOfId String?   @map("rollback_of_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
   rolledBackAt DateTime? @map("rolled_back_at") @db.Timestamptz(3)

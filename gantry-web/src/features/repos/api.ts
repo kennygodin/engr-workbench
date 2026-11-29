@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api } from "@/lib/api-client";
 import type { Deployment, GithubRepo, Repo, Run } from "@/lib/types";
 
@@ -197,10 +198,24 @@ export function useDeployRepo(id: string) {
 
 /** Deployment history for the repo (P10). */
 export function useDeployments(id: string) {
+  const client = useQueryClient();
+  const wasRunning = useRef(false);
   return useQuery({
     queryKey: ["repos", id, "deployments"],
-    queryFn: () => api.get<Deployment[]>(`/repos/${id}/deployments`),
-    refetchInterval: 15_000,
+    queryFn: async () => {
+      const list = await api.get<Deployment[]>(`/repos/${id}/deployments`);
+      const running = list.some((item) => item.status === "running");
+      // A deploy just finished: the repo's last-deploy status changed too.
+      if (wasRunning.current && !running)
+        void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+      wasRunning.current = running;
+      return list;
+    },
+    // Deploys run on the worker; poll quickly while one is in flight.
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => item.status === "running")
+        ? 3_000
+        : 15_000,
   });
 }
 

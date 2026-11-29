@@ -7,6 +7,7 @@ import { RedisModule } from './infrastructure/redis/redis.module';
 import { EventsModule } from './modules/events';
 import { IndexingWorkerModule } from './modules/indexing';
 import { PipelineWorkerModule } from './modules/pipeline';
+import { DeployWorkerModule } from './modules/deployments/deploy.worker.module';
 import { AuditWorkerModule } from './modules/audit';
 import { SecurityWorkerModule } from './modules/security';
 import { TestsWorkerModule } from './modules/tests';
@@ -24,6 +25,7 @@ import { AutonomyWorkerModule } from './modules/autonomy/autonomy.worker.module'
     IndexingWorkerModule,
     PipelineWorkerModule,
     AuditWorkerModule,
+    DeployWorkerModule,
     SecurityWorkerModule,
     TestsWorkerModule,
     AutonomyWorkerModule,

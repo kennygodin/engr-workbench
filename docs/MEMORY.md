@@ -109,6 +109,23 @@ a cached node_modules is reused as-is, so a postinstall that depends on the work
 could misbehave; delete `~/.gantry/cache/deps` if installs look wrong. Next: remaining
 reliability items (#8 GitHubService timeouts, #14, #16-#24), #27/#28, then phase 3.
 
+**Reliability leftovers (2026-11-29):** done: #8 every `gh` call in `GithubService` has a 60 s
+timeout; #14 interactive transactions use `TX_OPTIONS` (10 s wait, 120 s timeout; not batched
+into createMany); #16 `dev:worker` no longer uses `--watch` (`dev:worker:watch` does), and
+pipeline/index/deploy jobs have `maxStalledCount: 0` plus a `failed` handler that marks the run
+(or repo/deployment) failed; #17 index/rebuild steps are always finished on error and a missing
+rebuild module no longer leaves the run pending; #18 `AuditReport.error` + "Audit failed" state;
+#19 agent prompts go on stdin (`exec({stdin})`); #20 `RunEventsService.emit` never throws (no
+batching); #21 manual deploy and rollback run on a new `deploy` queue (`DeployProcessor`,
+`Deployment.rollbackOfId`), the API returns right away and the UI polls, and a second deploy
+while one runs gets a 409; #22 SSE honours `Last-Event-ID`, ignores a bad `after`, and a bad
+pub/sub payload is dropped; #23 PR creation reuses an open PR for the branch; #24 worktrees and
+their local branch are removed once a PR is open and on cancel (kept after failure so Retry
+works). Still synchronous: the rollout service's merge-and-deploy path and health checks (both
+have timeouts). Migrations `20261129110000_add_audit_report_error` and
+`20261129120000_add_deployment_rollback_of` applied locally. Next: #27/#28 (speed), then phase 3
+(single-human approval).
+
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
 

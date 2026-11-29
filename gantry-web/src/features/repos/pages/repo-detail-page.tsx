@@ -429,7 +429,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
               deploy.mutate(
                 { actor },
                 {
-                  onSuccess: () => toast.success("Deploy finished"),
+                  onSuccess: () => toast.success("Deploy started"),
                   onError: (error) => toast.error(error.message),
                 },
               )
@@ -536,7 +536,7 @@ function DeployPanel({ repo }: { repo: Repo }) {
                                 },
                                 {
                                   onSuccess: () =>
-                                    toast.success("Rollback finished"),
+                                    toast.success("Rollback started"),
                                   onError: (error) =>
                                     toast.error(error.message),
                                 },
