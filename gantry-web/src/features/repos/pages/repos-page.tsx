@@ -22,6 +22,7 @@ import {
 import { shortSha, timeAgo } from "@/lib/format";
 import { useRepos, useImportAll } from "../api";
 import { ConnectRepoDialog } from "../components/connect-repo-dialog";
+import { NewProjectDialog } from "../components/new-project-dialog";
 
 export function ReposPage() {
   const repos = useRepos();
@@ -59,6 +60,9 @@ export function ReposPage() {
               <RiDownloadLine data-icon="inline-start" />
               Import all
             </Button>
+            <NewProjectDialog
+              trigger={<Button variant="outline">New project</Button>}
+            />
             <ConnectRepoDialog trigger={connectButton} />
           </>
         }

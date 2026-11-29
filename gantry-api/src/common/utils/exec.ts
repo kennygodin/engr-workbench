@@ -46,6 +46,17 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
+/** Most output kept per stream. A noisy install can print far more than any caller needs. */
+const MAX_OUTPUT_CHARS = 4_000_000;
+
+/** Appends text and keeps only the newest MAX_OUTPUT_CHARS, since the end holds the result. */
+function appendCapped(current: string, text: string) {
+  const next = current + text;
+  return next.length > MAX_OUTPUT_CHARS
+    ? next.slice(next.length - MAX_OUTPUT_CHARS)
+    : next;
+}
+
 export type ExecOptions = {
   cwd?: string;
   timeoutMs?: number;
@@ -103,8 +114,8 @@ export function exec(
 
     const handle = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
       const text = chunk.toString();
-      if (stream === 'stdout') stdout += text;
-      else stderr += text;
+      if (stream === 'stdout') stdout = appendCapped(stdout, text);
+      else stderr = appendCapped(stderr, text);
       if (!options.onLine) return;
       buffers[stream] += text;
       // Progress output (git, npm) rewrites one line with \r; treat that as a new line too.

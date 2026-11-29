@@ -65,6 +65,7 @@ const ACTIVE_JOB: RunStatus[] = [
 const ACTIVE: RunStatus[] = [
   'queued',
   'indexing',
+  'generating',
   'planning',
   'making',
   'checking',

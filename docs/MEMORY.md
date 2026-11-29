@@ -53,10 +53,31 @@ awaiting change approval with free OpenCode models:
 Observation: the worker runs one run at a time (the second run waited about 4 min in `queued`).
 Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
 
+### Phase 6 progress (2026-11-29)
+
+- PR title / commit subject: `pipeline/titles.ts` `shortTitle` cuts at a word boundary (test added).
+- Minor list: `generating` added to `ACTIVE` (`runs.service.ts`); the `run_failed` alert now
+  carries the run's error, not the status label; `exec()` keeps only the newest 4 MB per stream;
+  `listRepos` limit is 1000. The `costUsd` note was stale (the engine already reads `step_finish`
+  cost; free models report 0). #13 was already done (see "AUDIT #13" below).
+- **#42 new project from a template:** `POST /repos/new` takes `type` (`frontend` | `backend`),
+  `visibility`, `local`. Templates are fixed files in `modules/scaffold/templates.ts` (Vite + React
+  + TS + Vitest; NestJS + Jest), installed, built and tested once to prove they work. The repo row
+  gets the template's run config and `status: ready`; a `change` run with `scope.scaffold` and a
+  pre-filled plan waits in `awaiting_plan_approval`. `PipelineService.scaffold` writes the files
+  (no model, no checker), verifies, then waits for change approval → PR (GitHub) or a `gantry/*`
+  branch in the folder (local). Local projects live in `~/.gantry/projects/<name>`. No indexing
+  until the PR merges: re-index afterwards. Web: "New project" dialog on the repos page. Verified
+  with a local backend end to end and a local frontend through the dialog up to plan approval.
+  Not run against GitHub (it would create a real repo). The description is stored in the README
+  only; adapting the template with the planner is not done.
+- **Still open:** #40 (b) (decided: keep the git credential helper, timeouts already set), (e)
+  clone progress and cancel on the repo card, (f) clone as its own job on connect. Test repos
+  `local/scaffold-demo` and `local/scaffold-web-demo` (and `local/e2e-backend`) exist in the local DB.
+
 ### Later phases (decided 2026-11-29)
 
-- **Phase 6, leftovers:** truncated PR title/commit message, AUDIT #42 (new-project scaffold + dialog), #40 (b)(e)(f), #13 if still
-  open, the "Minor" list in `docs/AUDIT.md`, and anything phase 5 finds that is not a blocker.
+- **Phase 6, leftovers (done 2026-11-29 except #40 (b)(e)(f)):** see "Phase 6 progress" below.
 - **Phase 7, structure:** #36 (split oversized page files), #43 (several branches per repo,
   only if needed).
 

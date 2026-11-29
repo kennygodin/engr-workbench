@@ -44,7 +44,7 @@ export class GithubService {
   async listRepos(owner?: string): Promise<GithubRepo[]> {
     const args = ['repo', 'list'];
     if (owner) args.push(owner);
-    args.push('--limit', '200', '--json', REPO_FIELDS);
+    args.push('--limit', '1000', '--json', REPO_FIELDS);
     const output = await gh(args);
     return (JSON.parse(output) as GhRepoJson[]).map(toRepo);
   }

@@ -74,6 +74,11 @@ export class WorkspacesService {
     return join(this.config.reposDir, fullName.replace('/', '__'));
   }
 
+  /** Where new local projects (created from a template without GitHub) are made. */
+  get projectsDir() {
+    return join(this.config.dataDir, 'projects');
+  }
+
   worktreePath(runId: string) {
     return join(this.config.worktreesDir, runId);
   }

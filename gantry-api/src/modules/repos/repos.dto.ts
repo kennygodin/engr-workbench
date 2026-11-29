@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -33,8 +34,8 @@ export class AddLocalRepoDto {
 /** Create a new GitHub repo and connect it (new-project workflow). */
 export class CreateProjectDto {
   @IsString()
-  @Matches(/^[\w.-]+\/[\w.-]+$/, {
-    message: 'name must look like owner/name',
+  @Matches(/^([\w.-]+\/)?[\w.-]+$/, {
+    message: 'name must look like owner/name, or just name',
   })
   @MaxLength(100)
   name: string;
@@ -43,6 +44,24 @@ export class CreateProjectDto {
   @IsString()
   @MaxLength(500)
   description?: string;
+
+  /**
+   * Start from a fixed template. The scaffold goes through the normal approval flow and
+   * opens a PR. Omit it for an empty repo that is indexed as is.
+   */
+  @IsOptional()
+  @IsIn(['frontend', 'backend'])
+  type?: 'frontend' | 'backend';
+
+  /** GitHub visibility. Defaults to private. */
+  @IsOptional()
+  @IsIn(['private', 'public'])
+  visibility?: 'private' | 'public';
+
+  /** Create it as a folder on this machine instead of on GitHub (no PR; the branch stays local). */
+  @IsOptional()
+  @IsBoolean()
+  local?: boolean;
 }
 
 export class ConnectRepoDto {

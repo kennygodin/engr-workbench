@@ -59,7 +59,7 @@ export class RunStateService {
         entityType: 'run',
         entityId: runId,
         title: 'Run failed',
-        summary: `${run.kind} run ${runId.slice(0, 8)} failed: ${STATUS_LABELS[status]}`,
+        summary: `${run.kind} run ${runId.slice(0, 8)} failed: ${(run.error ?? 'no error recorded').split('\n')[0].slice(0, 200)}`,
         data: { status, runKind: run.kind },
       });
     }

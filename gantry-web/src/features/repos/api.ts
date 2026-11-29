@@ -245,3 +245,21 @@ export function useShareRepo(id: string) {
       api.post<{ token: string; url: string }>(`/repos/${id}/share`),
   });
 }
+
+export type NewProjectInput = {
+  name: string;
+  description?: string;
+  type?: "frontend" | "backend";
+  visibility?: "private" | "public";
+  local?: boolean;
+};
+
+/** Creates a repo (GitHub or a local folder); with a type it also opens a scaffold run. */
+export function useCreateProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewProjectInput) =>
+      api.post<{ repo: Repo; run: Run }>("/repos/new", input),
+    onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
+  });
+}

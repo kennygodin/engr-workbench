@@ -20,10 +20,12 @@ import { GithubService } from '../github';
 import { evaluateApproval, IdentityService } from '../identity';
 import { IndexingService } from '../indexing';
 import { probeHealth, RolloutService } from '../rollout';
+import { getTemplate, type ScaffoldTemplate } from '../scaffold';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import type {
   AddLocalRepoDto,
   CreateProjectDto,
@@ -179,16 +181,31 @@ export class ReposService {
     return { repo, run };
   }
 
-  /** New project: creates the repo on GitHub, connects it, and starts indexing. */
+  /**
+   * New project. Without a `type` it creates an empty GitHub repo and indexes it. With a
+   * `type` it creates the repo (GitHub, or a local folder), fills in the run config from the
+   * template, and opens a scaffold run that waits for plan approval like any other change.
+   */
   async createNewProject(dto: CreateProjectDto) {
-    const args = ['repo', 'create', dto.name, '--private'];
+    if (dto.type) return this.createScaffoldProject(dto, dto.type);
+    if (dto.local)
+      throw new BadRequestException(
+        'Choose a project type for a local project',
+      );
+    const args = [
+      'repo',
+      'create',
+      dto.name,
+      dto.visibility === 'public' ? '--public' : '--private',
+    ];
     if (dto.description) args.push('-d', dto.description);
     const output = await execOrThrow('gh', args, { timeoutMs: 60_000 });
+    const fullName = await this.resolveCreatedName(dto.name);
     const branch = await this.github.ensureInitialCommit(
-      dto.name,
+      fullName,
       dto.description,
     );
-    const remote = await this.github.viewRepo(dto.name);
+    const remote = await this.github.viewRepo(fullName);
     const repo = await this.prisma.repo.upsert({
       where: { fullName: remote.fullName },
       create: {
@@ -205,6 +222,132 @@ export class ReposService {
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run, created: output.trim() };
+  }
+
+  /** `gh repo create name` puts the repo under the signed-in account; find out which. */
+  private async resolveCreatedName(name: string) {
+    if (name.includes('/')) return name;
+    const login = (
+      await execOrThrow('gh', ['api', 'user', '--jq', '.login'])
+    ).trim();
+    return `${login}/${name}`;
+  }
+
+  private async createScaffoldProject(
+    dto: CreateProjectDto,
+    type: 'frontend' | 'backend',
+  ) {
+    const template = getTemplate(type, dto.name, dto.description);
+    const common = {
+      language: template.language,
+      frameworks: template.frameworks,
+      installCommand: template.installCommand,
+      buildCommand: template.buildCommand,
+      testCommand: template.testCommand,
+      // Nothing to index yet: the scaffold PR adds the first code. Re-index after it merges.
+      status: 'ready' as const,
+    };
+    let repo;
+    if (dto.local) {
+      const folder = await this.createLocalFolder(dto);
+      repo = await this.prisma.repo.create({
+        data: {
+          ...common,
+          fullName: await this.freeLocalName(dto.name),
+          url: `file://${folder}`,
+          defaultBranch: 'main',
+          workingBranch: 'main',
+          sourcePath: folder,
+          localOnly: true,
+        },
+      });
+    } else {
+      const args = [
+        'repo',
+        'create',
+        dto.name,
+        dto.visibility === 'public' ? '--public' : '--private',
+      ];
+      if (dto.description) args.push('-d', dto.description);
+      await execOrThrow('gh', args, { timeoutMs: 60_000 });
+      const fullName = await this.resolveCreatedName(dto.name);
+      const branch = await this.github.ensureInitialCommit(
+        fullName,
+        dto.description,
+      );
+      const remote = await this.github.viewRepo(fullName);
+      repo = await this.prisma.repo.create({
+        data: {
+          ...common,
+          fullName: remote.fullName,
+          url: remote.url,
+          defaultBranch: remote.defaultBranch || branch,
+          workingBranch: remote.defaultBranch || branch,
+        },
+      });
+    }
+    const run = await this.prisma.run.create({
+      data: {
+        repoId: repo.id,
+        kind: 'change',
+        prompt: `Scaffold a new ${type} project`,
+        scope: { scaffold: type },
+        plan: scaffoldPlan(template),
+        status: 'awaiting_plan_approval',
+        requestedBy: 'user',
+      },
+    });
+    await this.activity.log({
+      repoId: repo.id,
+      actor: 'user',
+      action: 'project.created',
+      entityType: 'repo',
+      entityId: repo.id,
+      summary: `Created ${repo.fullName} from the ${type} template`,
+    });
+    return { repo, run };
+  }
+
+  /** A new folder under the data dir with one commit, so Gantry can clone from it. */
+  private async createLocalFolder(dto: CreateProjectDto) {
+    const folderName = basename(dto.name).replace(/[^\w.-]/g, '-');
+    const folder = resolve(this.workspaces.projectsDir, folderName);
+    if (await exists(folder))
+      throw new ConflictException(`${folder} already exists`);
+    await mkdir(folder, { recursive: true });
+    await execOrThrow('git', ['init', '-q', '-b', 'main'], { cwd: folder });
+    await writeFile(
+      join(folder, 'README.md'),
+      `# ${folderName}\n\n${dto.description ? `${dto.description}\n\n` : ''}Created with Gantry.\n`,
+    );
+    await execOrThrow('git', ['add', '-A'], { cwd: folder });
+    await execOrThrow(
+      'git',
+      [
+        '-c',
+        'user.name=Gantry',
+        '-c',
+        'user.email=gantry@localhost',
+        'commit',
+        '-q',
+        '-m',
+        'Initialize repository',
+      ],
+      { cwd: folder },
+    );
+    return folder;
+  }
+
+  private async freeLocalName(name: string) {
+    const base = `local/${basename(name).replace(/[^\w.-]/g, '-')}`;
+    let fullName = base;
+    for (
+      let n = 2;
+      await this.prisma.repo.findUnique({ where: { fullName } });
+      n++
+    )
+      fullName = `${base}-${n}`;
+    return fullName;
   }
 
   /** Bulk import: connects every repo from `gh repo list` that isn't in Gantry yet. */
@@ -452,4 +595,40 @@ export class ReposService {
     if (switching) await this.indexing.start(id);
     return updated;
   }
+}
+
+async function exists(path: string) {
+  const { access } = await import('node:fs/promises');
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Plan shown for approval: lists the template files, since nothing is generated. */
+function scaffoldPlan(template: ScaffoldTemplate) {
+  const files = Object.keys(template.files).sort();
+  return {
+    summary: `Add the ${template.label} starter: fixed template files with install, build and test commands, verified before review.`,
+    steps: [
+      {
+        title: 'Write the template files',
+        detail:
+          'Copies the fixed starter files into a gantry/* branch. No model writes them.',
+        files,
+      },
+      {
+        title: 'Verify',
+        detail: `Runs \`${template.installCommand}\`, then \`${template.buildCommand}\` or \`${template.testCommand}\`.`,
+        files: [],
+      },
+    ],
+    filesToTouch: files,
+    acceptanceCriteria: [
+      'The starter installs without errors',
+      'The build and the example test pass',
+      'Nothing is merged until a person approves the change',
+    ],
+    risks: [],
+  };
 }

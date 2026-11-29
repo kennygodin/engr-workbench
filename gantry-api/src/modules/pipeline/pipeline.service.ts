@@ -51,6 +51,10 @@ import {
   prBody,
   type ModuleContext,
 } from './prompts';
+import { shortTitle } from './titles';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { getTemplate, scaffoldType, type ProjectType } from '../scaffold';
 
 type RunWithContext = Run & {
   repo: Repo;
@@ -328,6 +332,11 @@ export class PipelineService {
       const plan = planSchema.parse(run.plan);
       const worktree = await this.ensureWorktree(run);
       const baseSha = run.baseSha ?? '';
+      const scaffold = scaffoldType(run.scope);
+      if (scaffold) {
+        await this.scaffold(run, worktree, baseSha, scaffold);
+        return;
+      }
       const module = moduleContext(run.module);
       const autoFix = run.autoFixRuns[0] ?? null;
       const baseMax = Math.max(1, this.config.pipelineMaxAttempts);
@@ -526,6 +535,53 @@ export class PipelineService {
         throw error;
       }
     });
+  }
+
+  /**
+   * New-project run: writes the fixed template (no model, no checker), verifies it, and waits
+   * for a person to approve the change like any other run.
+   */
+  private async scaffold(
+    run: RunWithContext,
+    worktree: string,
+    baseSha: string,
+    type: ProjectType,
+  ) {
+    const runId = run.id;
+    const template = getTemplate(type, run.repo.fullName);
+    await this.state.setStatus(runId, 'making', { attempt: 1 });
+    const step = await this.state.startStep(runId, 'maker', 1);
+    for (const [path, content] of Object.entries(template.files)) {
+      const target = join(worktree, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content);
+    }
+    await this.state.finishStep(runId, step.id, {
+      ok: true,
+      summary: `Wrote ${Object.keys(template.files).length} template files`,
+    });
+    await this.workspaces.commitAll(
+      worktree,
+      `gantry: scaffold ${type} project`,
+    );
+    const { patch } = await this.workspaces.diff(worktree, baseSha);
+    await this.prisma.run.update({
+      where: { id: runId },
+      data: { diff: patch },
+    });
+    await this.throwIfCancelled(runId);
+    await this.state.setStatus(runId, 'verifying');
+    const verify = await this.verify(run, worktree, 1);
+    await this.throwIfCancelled(runId);
+    if (verify.passed === false)
+      throw new Error(
+        `The template did not verify (\`${verify.command}\`):\n${tail(verify.output, 4000)}`,
+      );
+    await this.state.setStatusIf(
+      runId,
+      ['verifying', 'making'],
+      'awaiting_change_approval',
+    );
   }
 
   async openPr(runId: string) {
@@ -847,11 +903,6 @@ function moduleContext(module: Module | null): ModuleContext | null {
 
 function asJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-}
-
-function shortTitle(prompt: string | null, max = 60) {
-  const line = (prompt ?? 'change').split('\n')[0].trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 /** Install command for a Node project without node_modules, picked from its lockfile. */
