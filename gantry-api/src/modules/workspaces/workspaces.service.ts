@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { gantryConfig } from '../../config';
 import { exec, execOrThrow, type ExecResult } from '../../common/utils/exec';
+import { retryTransient } from '../../common/utils/retry';
 
 type RepoRef = {
   fullName: string;
@@ -430,51 +431,66 @@ export class WorkspacesService {
     pr: { title: string; body: string },
     baseBranch?: string | null,
   ) {
-    await this.git(
-      worktree,
-      ['push', '-q', '-u', 'origin', branch],
-      PUSH_TIMEOUT_MS,
+    await retryTransient(() =>
+      this.git(
+        worktree,
+        ['push', '-q', '-u', 'origin', branch],
+        PUSH_TIMEOUT_MS,
+      ),
     );
     // Local-only: origin is the user's folder, so the branch is now ready there.
     if (repo.localOnly) return `local:${repo.sourcePath}#${branch}`;
+    const findOpen = () =>
+      retryTransient(() =>
+        execOrThrow(
+          'gh',
+          [
+            'pr',
+            'list',
+            '--repo',
+            repo.fullName,
+            '--head',
+            branch,
+            '--state',
+            'open',
+            '--json',
+            'url',
+            '--jq',
+            '.[0].url // empty',
+          ],
+          { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
+        ),
+      ).catch(() => '');
     // A retry after a half-finished attempt: the PR may already exist.
-    const existing = await execOrThrow(
-      'gh',
-      [
-        'pr',
-        'list',
-        '--repo',
-        repo.fullName,
-        '--head',
-        branch,
-        '--state',
-        'open',
-        '--json',
-        'url',
-        '--jq',
-        '.[0].url // empty',
-      ],
-      { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
-    ).catch(() => '');
+    const existing = await findOpen();
     if (existing) return existing;
-    const url = await execOrThrow(
-      'gh',
-      [
-        'pr',
-        'create',
-        '--repo',
-        repo.fullName,
-        '--base',
-        baseBranch || repo.workingBranch,
-        '--head',
-        branch,
-        '--title',
-        pr.title,
-        '--body',
-        pr.body,
-      ],
-      { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
-    );
+    const url = await retryTransient(async () => {
+      try {
+        return await execOrThrow(
+          'gh',
+          [
+            'pr',
+            'create',
+            '--repo',
+            repo.fullName,
+            '--base',
+            baseBranch || repo.workingBranch,
+            '--head',
+            branch,
+            '--title',
+            pr.title,
+            '--body',
+            pr.body,
+          ],
+          { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
+        );
+      } catch (error) {
+        // A create that timed out on GitHub's side may still have made the PR.
+        const made = await findOpen();
+        if (made) return made;
+        throw error;
+      }
+    });
     return url.split('\n').pop() ?? url;
   }
 

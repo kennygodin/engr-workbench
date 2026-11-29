@@ -140,6 +140,17 @@ repo errors say e.g. "HTTP 503: ..." or "HTTP 401: provider.auth: No valid API k
 itself is unchanged: transient failures (429, 5xx, network) retry after 10 s, 30 s and 60 s, and a
 success carries on as if nothing happened.
 
+### GitHub outage no longer loses an approved change (2026-11-29)
+
+Run `d431a9ea` (B2B-WEB, loading spinner) was approved and then failed at `gh pr create` with
+`HTTP 504 Gateway Timeout`. Two fixes. (1) `common/utils/retry.ts` `retryTransient`: the push and
+the `gh pr list/create` calls retry gateway errors, rate limits and dropped connections after 5 s,
+15 s and 45 s; after a failed create it looks for a PR that GitHub may have made anyway. (2)
+`RunsService.retry` resumes at the PR step (`resumesAtPr`: change approved, branch and worktree
+still there, verify not failed) instead of re-running the maker and checker; otherwise it starts
+over and clears `changeApprovedAt` so the new result needs a new approval. The `pr` step is
+closed as failed instead of staying "running". After a restart, Retry on that run opens the PR.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.

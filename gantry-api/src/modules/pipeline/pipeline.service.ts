@@ -613,23 +613,34 @@ export class PipelineService {
         }
       }
       const step = await this.state.startStep(runId, 'pr');
-      const url = await this.workspaces.pushAndOpenPr(
-        run.repo,
-        worktree,
-        run.branch ?? '',
-        {
-          title: shortTitle(run.prompt, 70),
-          body: prBody({
-            runId,
-            request: run.prompt ?? '',
-            plan,
-            checker: (run.checkerVerdict as CheckerOutput | null) ?? null,
-            verifyPassed: run.verifyPassed,
-            verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
-          }),
-        },
-        run.baseBranch,
-      );
+      const url = await this.workspaces
+        .pushAndOpenPr(
+          run.repo,
+          worktree,
+          run.branch ?? '',
+          {
+            title: shortTitle(run.prompt, 70),
+            body: prBody({
+              runId,
+              request: run.prompt ?? '',
+              plan,
+              checker: (run.checkerVerdict as CheckerOutput | null) ?? null,
+              verifyPassed: run.verifyPassed,
+              verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
+            }),
+          },
+          run.baseBranch,
+        )
+        .catch(async (error: unknown) => {
+          // Close the step so it doesn't stay "running", then let the run fail as before.
+          await this.state
+            .finishStep(runId, step.id, {
+              ok: false,
+              summary: error instanceof Error ? error.message : String(error),
+            })
+            .catch(() => undefined);
+          throw error;
+        });
       await this.state.finishStep(runId, step.id, { ok: true, summary: url });
       await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
       const autoFix = run.autoFixRuns[0];

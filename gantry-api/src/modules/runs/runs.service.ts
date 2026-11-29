@@ -73,6 +73,21 @@ const ACTIVE: RunStatus[] = [
   'opening_pr',
 ];
 
+/** A failed run whose change was approved and whose branch and worktree still exist. */
+export function resumesAtPr(run: {
+  changeApprovedAt: Date | null;
+  branch: string | null;
+  worktreePath: string | null;
+  verifyPassed: boolean | null;
+}) {
+  return Boolean(
+    run.changeApprovedAt &&
+    run.branch &&
+    run.worktreePath &&
+    run.verifyPassed !== false,
+  );
+}
+
 @Injectable()
 export class RunsService {
   constructor(
@@ -352,7 +367,19 @@ export class RunsService {
     if (run.kind !== 'change')
       throw new ConflictException('Only change runs can be retried here');
     await this.claimOrConflict(id, 'failed');
-    await this.state.setStatus(id, 'queued', { error: null, attempt: 0 });
+    // The change was approved and its branch is still there: only the PR step failed (GitHub
+    // down, a timeout), so resume there instead of paying for the maker and checker again.
+    if (resumesAtPr(run)) {
+      await this.state.setStatus(id, 'queued', { error: null });
+      await this.enqueue(id, PIPELINE_JOBS.OPEN_PR);
+      return this.get(id);
+    }
+    await this.state.setStatus(id, 'queued', {
+      error: null,
+      attempt: 0,
+      // A new attempt needs a new approval of its result.
+      changeApprovedAt: null,
+    });
     await this.enqueue(
       id,
       run.plan ? PIPELINE_JOBS.EXECUTE : PIPELINE_JOBS.PLAN,
