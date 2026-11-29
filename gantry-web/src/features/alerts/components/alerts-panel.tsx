@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { RiNotificationLine } from "@remixicon/react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
@@ -179,13 +181,13 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
                           </Badge>
                         )}
                       </TableCell>
-                      <TableCell className="font-mono text-[11px]">
+                      <TableCell className="text-2xs font-mono">
                         {rule.trigger}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{rule.severity}</Badge>
                       </TableCell>
-                      <TableCell className="text-[11px]">
+                      <TableCell className="text-2xs">
                         {rule.channels.join(", ") || "none"}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
@@ -247,37 +249,21 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="alert-trigger">Trigger</Label>
-              <select
+              <OptionSelect
                 id="alert-trigger"
-                className="border-border bg-background h-8 border px-2 text-xs"
                 value={draft.trigger}
-                onChange={(event) =>
-                  setDraft({ ...draft, trigger: event.target.value })
-                }
-              >
-                {TRIGGERS.map((trigger) => (
-                  <option key={trigger} value={trigger}>
-                    {trigger}
-                  </option>
-                ))}
-              </select>
+                options={plainOptions(TRIGGERS)}
+                onChange={(trigger) => setDraft({ ...draft, trigger })}
+              />
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="alert-severity">Minimum severity</Label>
-              <select
+              <OptionSelect
                 id="alert-severity"
-                className="border-border bg-background h-8 border px-2 text-xs"
                 value={draft.severity}
-                onChange={(event) =>
-                  setDraft({ ...draft, severity: event.target.value })
-                }
-              >
-                {SEVERITIES.map((level) => (
-                  <option key={level} value={level}>
-                    {level}
-                  </option>
-                ))}
-              </select>
+                options={plainOptions(SEVERITIES)}
+                onChange={(severity) => setDraft({ ...draft, severity })}
+              />
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="alert-cooldown">Cooldown (minutes)</Label>
@@ -300,10 +286,9 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
               <div className="flex items-center gap-4 text-xs">
                 {CHANNELS.map((channel) => (
                   <label key={channel} className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={draft.channels.includes(channel)}
-                      onChange={() => toggleChannel(channel)}
+                      onCheckedChange={() => toggleChannel(channel)}
                     />
                     {channel}
                   </label>
@@ -312,20 +297,14 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
             </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="alert-enabled">Status</Label>
-              <select
+              <OptionSelect
                 id="alert-enabled"
-                className="border-border bg-background h-8 border px-2 text-xs"
                 value={draft.enabled ? "enabled" : "disabled"}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    enabled: event.target.value === "enabled",
-                  })
+                options={plainOptions(["enabled", "disabled"])}
+                onChange={(next) =>
+                  setDraft({ ...draft, enabled: next === "enabled" })
                 }
-              >
-                <option value="enabled">enabled</option>
-                <option value="disabled">disabled</option>
-              </select>
+              />
             </div>
             <div className="flex items-end gap-2 md:col-span-2">
               <Button type="submit" disabled={saving}>
@@ -353,16 +332,13 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-muted-foreground text-[11px]">Show</label>
-            <select
-              className="border-border bg-background h-7 border px-2 text-[11px]"
+            <label className="text-muted-foreground text-2xs">Show</label>
+            <OptionSelect
+              size="sm"
               value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            >
-              <option value="open">open</option>
-              <option value="resolved">resolved</option>
-              <option value="all">all</option>
-            </select>
+              options={plainOptions(["open", "resolved", "all"])}
+              onChange={setFilter}
+            />
           </div>
           {alertList.length > 0 ? (
             <div className="border">
@@ -378,7 +354,7 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
                 <TableBody>
                   {alertList.map((alert) => (
                     <TableRow key={alert.id}>
-                      <TableCell className="text-muted-foreground text-[11px]">
+                      <TableCell className="text-muted-foreground text-2xs">
                         {timeAgo(alert.createdAt)}
                       </TableCell>
                       <TableCell>
@@ -394,11 +370,11 @@ export function AlertsPanel({ repoId }: { repoId: string }) {
                           </Badge>
                           <span className="font-medium">{alert.title}</span>
                         </div>
-                        <span className="text-muted-foreground block text-[11px]">
+                        <span className="text-muted-foreground text-2xs block">
                           {alert.summary}
                         </span>
                       </TableCell>
-                      <TableCell className="font-mono text-[11px]">
+                      <TableCell className="text-2xs font-mono">
                         {alert.trigger}
                       </TableCell>
                       <TableCell className="text-right">

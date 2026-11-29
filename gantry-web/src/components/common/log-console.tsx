@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import type { RunEvent } from "@/lib/types";
@@ -60,28 +60,35 @@ export function LogConsole({
           pinned.current =
             el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
-        className="code-scroll min-h-0 flex-1 overflow-auto p-3 font-mono text-[11.5px] leading-5"
+        className="code-scroll text-2xs min-h-0 flex-1 overflow-auto p-3 font-mono leading-5"
       >
         {events.length === 0 && (
           <div className="text-muted-foreground">Waiting for output…</div>
         )}
         {events.map((event) => (
-          <div key={event.id} className="flex gap-3">
-            <span className="text-muted-foreground/60 shrink-0 tabular-nums select-none">
-              {format(new Date(event.at), "HH:mm:ss")}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 break-words",
-                TYPE_CLASS[event.type] ?? "text-foreground",
-              )}
-            >
-              {PREFIX[event.type] ? `${PREFIX[event.type]} ` : ""}
-              {event.message}
-            </span>
-          </div>
+          <LogLine key={event.id} event={event} />
         ))}
       </div>
     </div>
   );
 }
+
+/** One log line. Memoised so a new line doesn't re-render the lines above it. */
+const LogLine = memo(function LogLine({ event }: { event: RunEvent }) {
+  return (
+    <div className="flex gap-3">
+      <span className="text-muted-foreground/60 shrink-0 tabular-nums select-none">
+        {format(new Date(event.at), "HH:mm:ss")}
+      </span>
+      <span
+        className={cn(
+          "min-w-0 break-words",
+          TYPE_CLASS[event.type] ?? "text-foreground",
+        )}
+      >
+        {PREFIX[event.type] ? `${PREFIX[event.type]} ` : ""}
+        {event.message}
+      </span>
+    </div>
+  );
+});

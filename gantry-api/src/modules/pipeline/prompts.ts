@@ -41,9 +41,9 @@ ${featureName ? `Make the first feature named "${featureName}" the authoritative
 Do not invent routes or tests that are not in the repository. Do not return other modules.`;
 }
 
-export function indexPrompt(fullName: string) {
+export function indexPrompt(fullName: string, overview?: string) {
   return `Index the repository ${fullName} in the current directory.
-
+${overview ? `\nHere is the repository layout and its manifests, already collected for you. Start from this; open only the files you need to confirm routes, features and tests.\n\n<overview>\n${overview}\n</overview>\n` : ''}
 Group the code into 3 to 15 functional modules. Prefer business areas (Authentication, KYC, Payouts, Notifications) over technical layers. A shared or core area can be its own module.
 
 For each module give:
@@ -51,10 +51,12 @@ For each module give:
 - summary: what it does
 - features, each with user stories written as "As a <role>, I can <action>"
 - endpoints: HTTP routes it serves (method + path). For a frontend, list the pages/routes it renders with method ROUTE.
-- testFiles: test files covering it ([] if none)
+- acceptanceCriteria: 3 to 6 checkable statements the module must satisfy ("Rejects a transfer above the daily limit")
+- screens: only for a frontend module, each page or screen it renders, with its route path (or file when there is no route), a title and a one-line description. Omit it for a backend module.
+- testFiles: test files covering it, as paths relative to the repo root ([] if none). List real files only.
 - health: good (coherent and tested), warning (no tests, or notable smells), critical (obvious bugs or security problems), with a one-sentence note
 
-Also detect the exact install, build and unit test commands from the package manifests and lockfiles (for example "bun install", "bun run build", "bun run test", "./mvnw test"). Use null when a command does not exist. Never invent scripts that are not defined.`;
+Also detect the exact install, build and unit test commands from the package manifests and lockfiles (for example "bun install", "bun run build", "bun run test", "./mvnw test"). Give the command a person types in the repo root (for example "npm test", "npm run build", "npm ci"), never the body of a package.json script (not "jest" or "nest build"). Use null when a command does not exist. Never invent scripts that are not defined.`;
 }
 
 export const PLAN_INSTRUCTIONS = `You are the Gantry planner. You read code and produce a concrete, minimal implementation plan for a requested change.

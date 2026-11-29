@@ -14,21 +14,35 @@ export const gantryConfig = registerAs('gantry', () => {
     dataDir,
     reposDir: resolve(dataDir, 'repos'),
     worktreesDir: resolve(dataDir, 'worktrees'),
-    agentDriver: process.env.AGENT_DRIVER ?? 'opencode',
-    agentModel: process.env.AGENT_MODEL ?? 'claude-opus-5-5',
-    agentModelIndex:
-      process.env.AGENT_MODEL_INDEX ?? 'opencode/deepseek-v4.1-flash-free',
-    agentModelPlan:
-      process.env.AGENT_MODEL_PLAN ?? 'opencode/tidepool-alpha-free',
-    agentModelMaker:
-      process.env.AGENT_MODEL_MAKER ?? 'opencode/deepseek-v4.1-flash-free',
-    agentModelChecker:
-      process.env.AGENT_MODEL_CHECKER ?? 'opencode/tidepool-alpha-free',
-    agentModelAudit:
-      process.env.AGENT_MODEL_AUDIT ?? 'opencode/tidepool-alpha-free',
-    opencodeBin: process.env.OPENCODE_BIN ?? 'opencode',
+    /**
+     * Which agent engine runs, and with which models. The engine is the harness
+     * (opencode CLI or Claude Agent SDK); the model string picks the provider, so
+     * switching to Anthropic or Waya AI is a value here, not code.
+     */
+    agent: {
+      driver: process.env.AGENT_DRIVER ?? 'opencode',
+      /** Used by engines with a single model (Claude SDK), and as the fallback. */
+      models: {
+        default: process.env.AGENT_MODEL ?? 'claude-opus-5-5',
+        index:
+          process.env.AGENT_MODEL_INDEX ?? 'opencode/deepseek-v4.1-flash-free',
+        plan: process.env.AGENT_MODEL_PLAN ?? 'opencode/tidepool-alpha-free',
+        maker:
+          process.env.AGENT_MODEL_MAKER ?? 'opencode/deepseek-v4.1-flash-free',
+        checker:
+          process.env.AGENT_MODEL_CHECKER ?? 'opencode/tidepool-alpha-free',
+        audit: process.env.AGENT_MODEL_AUDIT ?? 'opencode/tidepool-alpha-free',
+      },
+      maxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
+      maxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
+      timeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
+      /** Engine-specific settings live under the engine's name. */
+      opencode: { bin: process.env.OPENCODE_BIN ?? 'opencode' },
+    },
     slackWebhookUrl: process.env.SLACK_WEBHOOK_URL,
     /** P19: only this flag allows the audited four-eyes override. */
+    /** Optional four-eyes: distinct, role-checked approvers. Off by default: one signed-in person approves. */
+    requireFourEyes: process.env.REQUIRE_FOUR_EYES === 'true',
     authDemoMode: process.env.AUTH_DEMO_MODE === 'true',
     securityGateMinSeverity:
       process.env.SECURITY_GATE_MIN_SEVERITY ?? 'critical',
@@ -45,9 +59,6 @@ export const gantryConfig = registerAs('gantry', () => {
     repoSyncIntervalMinutes: Number(
       process.env.REPO_SYNC_INTERVAL_MINUTES ?? 0,
     ),
-    agentMaxTurns: Number(process.env.AGENT_MAX_TURNS ?? 80),
-    agentMaxBudgetUsd: Number(process.env.AGENT_MAX_BUDGET_USD ?? 5),
-    agentTimeoutMs: Number(process.env.AGENT_TIMEOUT_MS ?? 20 * 60 * 1000),
     pipelineMaxAttempts: Number(process.env.PIPELINE_MAX_ATTEMPTS ?? 3),
     /** P15: autonomous fix loop caps; the loop is always gated by human approval. */
     autoFixEnabled: process.env.AUTO_FIX_ENABLED !== 'false',

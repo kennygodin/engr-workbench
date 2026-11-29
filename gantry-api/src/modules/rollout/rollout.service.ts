@@ -30,7 +30,7 @@ const AUTO_ACTOR = 'auto';
 type RepoWithPolicy = {
   id: string;
   fullName: string;
-  defaultBranch: string;
+  workingBranch: string;
   deployCommand: string | null;
   deployEnvironment: string | null;
   rollbackCommand: string | null;

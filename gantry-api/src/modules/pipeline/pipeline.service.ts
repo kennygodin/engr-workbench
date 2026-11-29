@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { gantryConfig } from '../../config';
-import { exec, tail } from '../../common/utils/exec';
+import { abortContext, tail } from '../../common/utils/exec';
 import type {
   AutoFixRun,
   Module,
@@ -9,7 +11,10 @@ import type {
   Repo,
   Run,
 } from '../../generated/prisma/client';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  PrismaService,
+  TX_OPTIONS,
+} from '../../infrastructure/prisma/prisma.service';
 import {
   AGENT_ADAPTER,
   checkerSchema,
@@ -46,6 +51,11 @@ import {
   prBody,
   type ModuleContext,
 } from './prompts';
+import { isAgentTimeout } from '../agents/agent-timeout';
+import { shortTitle } from './titles';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { getTemplate, scaffoldType, type ProjectType } from '../scaffold';
 
 type RunWithContext = Run & {
   repo: Repo;
@@ -62,7 +72,6 @@ type GenerationScope = {
 
 const MAX_DIFF_FOR_REVIEW = 60_000;
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
-const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
 
 class Cancelled extends Error {}
 
@@ -125,9 +134,13 @@ export class PipelineService {
         output: parsed.data,
         costUsd: result.costUsd,
       });
-      await this.state.setStatus(runId, 'awaiting_plan_approval', {
-        plan: parsed.data,
-      });
+      // Not if the run was cancelled while the planner was working.
+      await this.state.setStatusIf(
+        runId,
+        ['planning'],
+        'awaiting_plan_approval',
+        { plan: parsed.data },
+      );
     });
   }
 
@@ -290,7 +303,7 @@ export class PipelineService {
             },
           });
         }
-      });
+      }, TX_OPTIONS);
 
       const summary = `Generated ${seeds.length} requirements and ${documents.length} documents: ${parsed.data.summary}`;
       await this.state.finishStep(runId, step.id, {
@@ -311,7 +324,7 @@ export class PipelineService {
           documents: documents.length,
         }),
       });
-      await this.state.setStatus(runId, 'completed');
+      await this.state.setStatusIf(runId, ['generating'], 'completed');
     });
   }
 
@@ -320,6 +333,11 @@ export class PipelineService {
       const plan = planSchema.parse(run.plan);
       const worktree = await this.ensureWorktree(run);
       const baseSha = run.baseSha ?? '';
+      const scaffold = scaffoldType(run.scope);
+      if (scaffold) {
+        await this.scaffold(run, worktree, baseSha, scaffold);
+        return;
+      }
       const module = moduleContext(run.module);
       const autoFix = run.autoFixRuns[0] ?? null;
       const baseMax = Math.max(1, this.config.pipelineMaxAttempts);
@@ -363,7 +381,7 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
               maxDurationMs: autoFix?.maxDurationMs ?? 0,
               branch: run.branch ?? '',
-              defaultBranch: run.repo.defaultBranch,
+              defaultBranch: run.baseBranch ?? run.repo.workingBranch,
             });
             if (!decision.allowed) {
               budgetReason = decision.reason;
@@ -420,7 +438,17 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
             });
           }
-          if (!made.ok) throw new Error(`Maker failed: ${made.summary}`);
+          if (!made.ok) {
+            // A model failure (after the adapter's own retries) costs one attempt, not the run.
+            feedback = `The previous attempt crashed before finishing: ${tail(made.summary, 500)}. Continue implementing the plan; check what is already done in the files first.`;
+            void this.events.emit(runId, {
+              type: 'error',
+              message: `Maker failed on attempt ${attempt}: ${tail(made.summary, 300)}`,
+            });
+            if (attempt >= maxAttempts || isAgentTimeout(made.summary))
+              throw new Error(`Maker failed: ${made.summary}`);
+            continue;
+          }
           if (!patch) {
             feedback = 'You did not change any files. Implement the plan.';
             continue;
@@ -432,15 +460,18 @@ export class PipelineService {
 
           // Checker
           await this.state.setStatus(runId, 'checking');
-          const verdict = await this.check(
-            run,
-            plan,
-            module,
-            worktree,
-            stat,
-            patch,
-            attempt,
-          );
+          // The adapter already retries bad output and rate limits; one more try covers a
+          // run of bad luck without sending the same diff back to the maker.
+          const runCheck = () =>
+            this.check(run, plan, module, worktree, stat, patch, attempt);
+          const verdict = await runCheck().catch(async (error: unknown) => {
+            await this.throwIfCancelled(runId);
+            void this.events.emit(runId, {
+              type: 'error',
+              message: `Checker failed, trying once more: ${error instanceof Error ? error.message : String(error)}`,
+            });
+            return runCheck();
+          });
           checkerApproved = verdict.verdict === 'approve';
           if (budget) {
             budget.turns += verdict.numTurns;
@@ -477,7 +508,11 @@ export class PipelineService {
               elapsedMs: Date.now() - budget.startedAt,
             });
           }
-          await this.state.setStatus(runId, 'awaiting_change_approval');
+          await this.state.setStatusIf(
+            runId,
+            ['verifying', 'making', 'checking'],
+            'awaiting_change_approval',
+          );
           return;
         }
 
@@ -503,27 +538,109 @@ export class PipelineService {
     });
   }
 
+  /**
+   * New-project run: writes the fixed template (no model, no checker), verifies it, and waits
+   * for a person to approve the change like any other run.
+   */
+  private async scaffold(
+    run: RunWithContext,
+    worktree: string,
+    baseSha: string,
+    type: ProjectType,
+  ) {
+    const runId = run.id;
+    const template = getTemplate(type, run.repo.fullName);
+    await this.state.setStatus(runId, 'making', { attempt: 1 });
+    const step = await this.state.startStep(runId, 'maker', 1);
+    for (const [path, content] of Object.entries(template.files)) {
+      const target = join(worktree, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content);
+    }
+    await this.state.finishStep(runId, step.id, {
+      ok: true,
+      summary: `Wrote ${Object.keys(template.files).length} template files`,
+    });
+    await this.workspaces.commitAll(
+      worktree,
+      `gantry: scaffold ${type} project`,
+    );
+    const { patch } = await this.workspaces.diff(worktree, baseSha);
+    await this.prisma.run.update({
+      where: { id: runId },
+      data: { diff: patch },
+    });
+    await this.throwIfCancelled(runId);
+    await this.state.setStatus(runId, 'verifying');
+    const verify = await this.verify(run, worktree, 1);
+    await this.throwIfCancelled(runId);
+    if (verify.passed === false)
+      throw new Error(
+        `The template did not verify (\`${verify.command}\`):\n${tail(verify.output, 4000)}`,
+      );
+    await this.state.setStatusIf(
+      runId,
+      ['verifying', 'making'],
+      'awaiting_change_approval',
+    );
+  }
+
   async openPr(runId: string) {
     await this.guard(runId, async (run) => {
       await this.state.setStatus(runId, 'opening_pr');
-      const step = await this.state.startStep(runId, 'pr');
       const plan = planSchema.parse(run.plan);
-      const url = await this.workspaces.pushAndOpenPr(
-        run.repo,
-        run.worktreePath ?? '',
-        run.branch ?? '',
-        {
-          title: shortTitle(run.prompt, 70),
-          body: prBody({
-            runId,
-            request: run.prompt ?? '',
-            plan,
-            checker: (run.checkerVerdict as CheckerOutput | null) ?? null,
-            verifyPassed: run.verifyPassed,
-            verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
-          }),
-        },
-      );
+      const worktree = run.worktreePath ?? '';
+      // A person edited the diff: the branch must hold exactly what they approved.
+      if (run.diffEditedAt && run.diff && run.baseSha) {
+        await this.events.emit(runId, {
+          type: 'log',
+          message: `Applying the diff edited by ${run.diffEditedBy ?? 'a reviewer'} to the branch`,
+        });
+        await this.workspaces.replaceWithPatch(
+          worktree,
+          run.baseSha,
+          run.diff,
+          `gantry: ${shortTitle(run.prompt)} (edited)`,
+        );
+        const verify = await this.verify(run, worktree, run.attempt + 1);
+        if (verify.passed === false) {
+          const message = `Tests fail on the edited diff (\`${verify.command}\`). Fix the edit and approve again.`;
+          await this.events.emit(runId, { type: 'error', message });
+          await this.state.setStatus(runId, 'awaiting_change_approval', {
+            error: message,
+          });
+          return;
+        }
+      }
+      const step = await this.state.startStep(runId, 'pr');
+      const url = await this.workspaces
+        .pushAndOpenPr(
+          run.repo,
+          worktree,
+          run.branch ?? '',
+          {
+            title: shortTitle(run.prompt, 70),
+            body: prBody({
+              runId,
+              request: run.prompt ?? '',
+              plan,
+              checker: (run.checkerVerdict as CheckerOutput | null) ?? null,
+              verifyPassed: run.verifyPassed,
+              verifyCommand: run.repo.testCommand ?? run.repo.buildCommand,
+            }),
+          },
+          run.baseBranch,
+        )
+        .catch(async (error: unknown) => {
+          // Close the step so it doesn't stay "running", then let the run fail as before.
+          await this.state
+            .finishStep(runId, step.id, {
+              ok: false,
+              summary: error instanceof Error ? error.message : String(error),
+            })
+            .catch(() => undefined);
+          throw error;
+        });
       await this.state.finishStep(runId, step.id, { ok: true, summary: url });
       await this.state.setStatus(runId, 'pr_opened', { prUrl: url });
       const autoFix = run.autoFixRuns[0];
@@ -533,64 +650,8 @@ export class PipelineService {
           error: null,
         });
       }
-      await this.deploy(run, run.worktreePath ?? '');
-    });
-  }
-
-  /** Runs the repo's deployCommand (if any) in the run's worktree and records the result on the repo. */
-  private async deploy(run: RunWithContext, worktree: string) {
-    const command = run.repo.deployCommand;
-    if (!command) return;
-    await this.security.assertDeployAllowed(run.repo.id);
-    const step = await this.state.startStep(run.id, 'deploy');
-    const log = (message: string) =>
-      void this.events.emit(run.id, { type: 'log', message });
-    log(`$ ${command}`);
-    const result = await this.workspaces.runShell(
-      worktree,
-      command,
-      log,
-      DEPLOY_TIMEOUT_MS,
-    );
-    const output = (result.stdout + result.stderr).trim();
-    const status = result.code === 0 ? 'ok' : 'failed';
-    const shaResult = await exec('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-    const actor = run.requestedBy || 'user';
-    const deployment = await this.prisma.deployment.create({
-      data: {
-        repoId: run.repo.id,
-        runId: run.id,
-        kind: 'deploy',
-        status,
-        command,
-        environment: run.repo.deployEnvironment,
-        sha: shaResult.code === 0 ? shaResult.stdout.trim() : null,
-        output: tail(output, 2_000),
-        actor,
-      },
-    });
-    await this.prisma.repo.update({
-      where: { id: run.repo.id },
-      data: {
-        lastDeployAt: new Date(),
-        lastDeployStatus: status,
-        lastDeployOutput: tail(output, 2_000),
-      },
-    });
-    await this.prisma.activityLog.create({
-      data: {
-        repoId: run.repo.id,
-        actor,
-        action: 'repo.deployed',
-        entityType: 'deployment',
-        entityId: deployment.id,
-        summary: `$ ${command.slice(0, 100)} → ${status}`,
-        after: { status, deploymentId: deployment.id },
-      },
-    });
-    await this.state.finishStep(run.id, step.id, {
-      ok: result.code === 0,
-      summary: `$ ${command.slice(0, 100)} ${result.code === 0 ? 'ok' : 'failed'}`,
+      // The branch is pushed; the worktree (often with a full node_modules) is no longer needed.
+      await this.discardWorktree(run);
     });
   }
 
@@ -675,21 +736,23 @@ export class PipelineService {
       });
 
     let output = '';
-    if (run.repo.installCommand) {
-      log(`$ ${run.repo.installCommand}`);
-      const install = await this.workspaces.runShell(
+    // A fresh worktree has no node_modules; guess the install from the lockfile when none is set.
+    const installCommand =
+      run.repo.installCommand ?? guessNodeInstall(worktree);
+    if (installCommand) {
+      const install = await this.workspaces.installDeps(
         worktree,
-        run.repo.installCommand,
+        installCommand,
         log,
         VERIFY_TIMEOUT_MS,
       );
-      output += install.stdout + install.stderr;
-      if (install.code !== 0) {
+      output += install.output;
+      if (!install.ok) {
         return this.finishVerify(
           run.id,
           step.id,
           false,
-          run.repo.installCommand,
+          installCommand,
           output,
         );
       }
@@ -731,8 +794,12 @@ export class PipelineService {
 
   private async ensureWorktree(run: RunWithContext) {
     if (run.worktreePath && run.baseSha) return run.worktreePath;
-    await this.workspaces.syncClone(run.repo);
-    const worktree = await this.workspaces.createWorktree(run.repo, run.id);
+    await this.workspaces.ensureClone(run.repo);
+    const worktree = await this.workspaces.createWorktree(
+      run.repo,
+      run.id,
+      run.baseBranch,
+    );
     await this.prisma.run.update({
       where: { id: run.id },
       data: {
@@ -765,10 +832,20 @@ export class PipelineService {
       },
     });
     if (!run || run.status === 'cancelled') return;
+    // A cancel is a database write from another process, so watch for it and kill whatever
+    // this job is running (agent, install, tests) instead of waiting for the next check.
+    const abort = new AbortController();
+    const watcher = setInterval(() => {
+      void this.state
+        .isCancelled(runId)
+        .then((cancelled) => cancelled && abort.abort())
+        .catch(() => undefined);
+    }, 2000);
     try {
-      await work(run);
+      await abortContext.run(abort.signal, () => work(run));
     } catch (error) {
-      if (error instanceof Cancelled) {
+      if (error instanceof Cancelled || abort.signal.aborted) {
+        await this.discardWorktree(run);
         await this.events.emit(runId, {
           type: 'log',
           message: 'Run cancelled',
@@ -776,10 +853,43 @@ export class PipelineService {
         return;
       }
       const message = error instanceof Error ? error.message : String(error);
+      if (await this.state.isCancelled(runId)) return;
       this.logger.error(`Run ${runId} failed: ${message}`);
       await this.events.emit(runId, { type: 'error', message });
       await this.state.setStatus(runId, 'failed', { error: message });
+    } finally {
+      clearInterval(watcher);
     }
+  }
+
+  /** The worker died or restarted under a running job: mark the run failed so a person can retry it. */
+  async failInterrupted(runId: string, reason: string) {
+    await this.state.setStatusIf(
+      runId,
+      [
+        'queued',
+        'planning',
+        'making',
+        'checking',
+        'verifying',
+        'opening_pr',
+        'generating',
+      ],
+      'failed',
+      { error: `Interrupted: ${reason}. Retry the run.` },
+    );
+  }
+
+  /** Best-effort cleanup; a leftover folder must never fail a run. */
+  private async discardWorktree(run: RunWithContext) {
+    if (!run.worktreePath) return;
+    await this.workspaces
+      .removeWorktree(run.repo.fullName, run.id)
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Could not remove worktree for ${run.id}: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
   }
 
   private async throwIfCancelled(runId: string) {
@@ -807,7 +917,14 @@ function asJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
-function shortTitle(prompt: string | null, max = 60) {
-  const line = (prompt ?? 'change').split('\n')[0].trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+/** Install command for a Node project without node_modules, picked from its lockfile. */
+function guessNodeInstall(worktree: string): string | null {
+  const has = (file: string) => existsSync(join(worktree, file));
+  if (!has('package.json') || has('node_modules')) return null;
+  if (has('bun.lock') || has('bun.lockb'))
+    return 'bun install --frozen-lockfile';
+  if (has('pnpm-lock.yaml')) return 'pnpm install --frozen-lockfile';
+  if (has('yarn.lock')) return 'yarn install --frozen-lockfile';
+  if (has('package-lock.json')) return 'npm ci --no-audit --no-fund';
+  return 'npm install --no-audit --no-fund';
 }

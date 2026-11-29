@@ -30,6 +30,8 @@ export function useRun(id: string) {
   });
 }
 
+const MAX_LOG_EVENTS = 2000;
+
 /** Live log for a run. Status and step events also refresh the run itself. */
 export function useRunEvents(runId: string) {
   const client = useQueryClient();
@@ -41,6 +43,33 @@ export function useRunEvents(runId: string) {
 
   useEffect(() => {
     const seen = new Set<string>();
+    let buffer: RunEvent[] = [];
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    // A noisy install can print thousands of lines. Batch them into one state update
+    // per 100 ms and keep only the newest MAX_LOG_EVENTS in memory.
+    const flush = () => {
+      flushTimer = null;
+      const batch = buffer;
+      buffer = [];
+      setState((current) => {
+        const previous = current.runId === runId ? current.events : [];
+        return {
+          runId,
+          events: [...previous, ...batch].slice(-MAX_LOG_EVENTS),
+        };
+      });
+    };
+    // Status and step events refresh the run, at most twice a second.
+    const refresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void client.invalidateQueries({ queryKey: runKeys.detail(runId) });
+        void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+        void client.invalidateQueries({ queryKey: ["repos"], exact: false });
+      }, 500);
+    };
     const source = new EventSource(`${API_BASE}/runs/${runId}/events`);
     source.onopen = () => setConnected(true);
     source.onerror = () => setConnected(false);
@@ -50,18 +79,15 @@ export function useRunEvents(runId: string) {
       ) as RunEvent;
       if (seen.has(event.id)) return;
       seen.add(event.id);
-      setState((current) =>
-        current.runId === runId
-          ? { runId, events: [...current.events, event] }
-          : { runId, events: [event] },
-      );
-      if (event.type === "status" || event.type === "step") {
-        void client.invalidateQueries({ queryKey: runKeys.detail(runId) });
-        void client.invalidateQueries({ queryKey: ["runs"], exact: false });
-        void client.invalidateQueries({ queryKey: ["repos"], exact: false });
-      }
+      buffer.push(event);
+      flushTimer ??= setTimeout(flush, 100);
+      if (event.type === "status" || event.type === "step") refresh();
     });
-    return () => source.close();
+    return () => {
+      source.close();
+      if (flushTimer) clearTimeout(flushTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
+    };
   }, [runId, client]);
 
   return { events: state.runId === runId ? state.events : [], connected };
@@ -158,6 +184,7 @@ export function useCreateChangeRun() {
       repoId: string;
       moduleId?: string;
       prompt: string;
+      baseBranch?: string;
     }) => api.post<Run>("/runs", { ...input, requestedBy: actor }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ["runs"], exact: false }),

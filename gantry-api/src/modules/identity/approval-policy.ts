@@ -1,6 +1,10 @@
 /**
- * Four-eyes policy for human approvals (P10). Pure so it can be tested without
- * Nest, Prisma or a running database.
+ * Approval policy for human approvals. Pure so it can be tested without Nest, Prisma or a
+ * running database.
+ *
+ * Default (REQUIRE_FOUR_EYES off): the AI maker and AI checker do the work and ONE signed-in
+ * person approves; whoever asked for the change may approve it, whatever their role. With
+ * REQUIRE_FOUR_EYES on, the original four-eyes rules below apply (P10).
  *
  * Auth is still deliberately light: identities are names, not logins. The rule is
  * that a person may not approve their own work unless they record a reason and an
@@ -11,7 +15,16 @@
 export const HUMAN_ROLES = ['maker', 'checker', 'admin'] as const;
 export type HumanRole = (typeof HUMAN_ROLES)[number];
 
+/** Deployment-wide switch, set once at boot from REQUIRE_FOUR_EYES (see `configureApprovals`). */
+export const approvalSettings = { requireFourEyes: false };
+
+export function configureApprovals(settings: { requireFourEyes: boolean }) {
+  approvalSettings.requireFourEyes = settings.requireFourEyes;
+}
+
 export type ApprovalInput = {
+  /** Overrides the deployment setting; mainly for tests. */
+  requireFourEyes?: boolean;
   /** Name of the person who requested or produced the work. */
   requester?: string | null;
   approver: string;
@@ -51,6 +64,18 @@ export function roleForActorName(name: string): HumanRole {
 export function evaluateApproval(input: ApprovalInput): ApprovalDecision {
   const requester = normalizeName(input.requester) || 'user';
   const approver = normalizeName(input.approver);
+  const fourEyes = input.requireFourEyes ?? approvalSettings.requireFourEyes;
+  // Single-human mode: any signed-in person can approve, including the requester.
+  if (!fourEyes) {
+    return approver.length > 0
+      ? { allowed: true, overrideApplied: false }
+      : {
+          allowed: false,
+          overrideApplied: false,
+          code: 'role_not_allowed',
+          message: 'Sign in to approve.',
+        };
+  }
   const role = normalizeRole(input.approverRole ?? roleForActorName(approver));
   const reason = (input.reason ?? '').trim();
   const samePerson = approver.length > 0 && approver === requester;

@@ -13,6 +13,7 @@ const envSchema = Joi.object({
   AUTH_BOOTSTRAP_USERS: Joi.string().allow('').optional(),
   /** P19: audited four-eyes overrides are only available when explicitly enabled. */
   AUTH_DEMO_MODE: Joi.boolean().default(false),
+  REQUIRE_FOUR_EYES: Joi.boolean().default(false),
   DATABASE_URL: Joi.string()
     .uri({ scheme: ['postgresql', 'postgres'] })
     .required(),

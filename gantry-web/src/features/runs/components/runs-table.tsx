@@ -46,7 +46,7 @@ export function RunsTable({
               )}
             </TableCell>
             {showRepo && (
-              <TableCell className="text-muted-foreground font-mono text-[11px]">
+              <TableCell className="text-muted-foreground text-2xs font-mono">
                 {run.repo?.fullName}
               </TableCell>
             )}

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -105,16 +106,12 @@ export function UsersPage() {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="user-role">Role</Label>
-                <select
+                <OptionSelect
                   id="user-role"
-                  className="border-border bg-background h-8 border px-2 text-xs"
                   value={role}
-                  onChange={(event) => setRole(event.target.value)}
-                >
-                  <option value="maker">maker</option>
-                  <option value="checker">checker</option>
-                  <option value="admin">admin</option>
-                </select>
+                  options={plainOptions(["maker", "checker", "admin"])}
+                  onChange={setRole}
+                />
               </div>
               <Button
                 type="submit"
@@ -122,7 +119,7 @@ export function UsersPage() {
               >
                 {create.isPending ? "Creating…" : "Create user"}
               </Button>
-              <p className="text-muted-foreground text-[11px]">
+              <p className="text-muted-foreground text-2xs">
                 Checker accounts are read-only except approvals. Admins can
                 change rollout policy, roll back deployments and manage users.
               </p>

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   RiDownloadLine,
   RiErrorWarningLine,
@@ -8,8 +7,9 @@ import {
   RiShareForwardLine,
   RiStackLine,
 } from "@remixicon/react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
+
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { ErrorBlock, LoadingBlock } from "@/components/common/query-state";
@@ -19,17 +19,9 @@ import {
   RepoStatusBadge,
 } from "@/components/common/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
 import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
@@ -43,15 +35,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityList } from "@/features/activity/components/activity-list";
 import { AutonomyPanel } from "@/features/autonomy/components/autonomy-panel";
 import { AlertsPanel } from "@/features/alerts/components/alerts-panel";
-import { useActor } from "@/features/identity/actor";
-import { useAuthConfig } from "@/features/identity/api";
+
 import { useModules } from "@/features/modules/api";
 import { AuditPage } from "@/features/audit/pages/audit-page";
-import {
-  SecurityGateBadge,
-  SecurityGateBanner,
-} from "@/features/security/components/security-gate";
-import { useSecurityGate } from "@/features/security/api";
+import { SecurityGateBadge } from "@/features/security/components/security-gate";
+
 import { SecurityPage } from "@/features/security/pages/security-page";
 import { RunsTable } from "@/features/runs/components/runs-table";
 import { useRuns } from "@/features/runs/api";
@@ -60,17 +48,12 @@ import { RequirementsPanel } from "@/features/requirements/components/requiremen
 import { ApiRegistryPanel } from "@/features/api-registry/components/api-registry-panel";
 import { TestsPanel } from "@/features/tests/components/tests-panel";
 import { shortSha, timeAgo } from "@/lib/format";
-import type { Deployment, ModuleHealth, Repo } from "@/lib/types";
-import {
-  useDeployments,
-  useDeployRepo,
-  useReindexRepo,
-  useRollbackRepo,
-  useRepo,
-  useShareRepo,
-  useUpdateRunConfig,
-  type RunConfig,
-} from "../api";
+import type { ModuleHealth } from "@/lib/types";
+import { useReindexRepo, useRepo, useShareRepo } from "../api";
+import { IndexProgress } from "../components/index-progress";
+import { DeployPanel } from "../components/deploy-panel";
+import { RunConfigForm } from "../components/run-config-form";
+import { BranchSwitcher } from "../components/branch-switcher";
 
 export function RepoDetailPage() {
   const { repoId = "" } = useParams();
@@ -108,8 +91,9 @@ export function RepoDetailPage() {
             <SecurityGateBadge repoId={data.id} />
             <span className="flex items-center gap-1">
               <RiGitBranchLine className="size-3.5" />
-              {data.defaultBranch}@{shortSha(data.lastIndexedSha)}
+              {data.workingBranch}@{shortSha(data.lastIndexedSha)}
             </span>
+            <BranchSwitcher repoId={data.id} current={data.workingBranch} />
             <span className="flex items-center gap-1">
               <RiStackLine className="size-3.5" />
               {[data.language, ...data.frameworks]
@@ -121,13 +105,15 @@ export function RepoDetailPage() {
         }
         actions={
           <>
-            <Button
-              variant="outline"
-              render={<a href={data.url} target="_blank" rel="noreferrer" />}
-            >
-              <RiExternalLinkLine data-icon="inline-start" />
-              GitHub
-            </Button>
+            {!data.localOnly && (
+              <Button
+                variant="outline"
+                render={<a href={data.url} target="_blank" rel="noreferrer" />}
+              >
+                <RiExternalLinkLine data-icon="inline-start" />
+                GitHub
+              </Button>
+            )}
             <Button
               variant="outline"
               render={<a href={`/api/v1/repos/${data.id}/export`} download />}
@@ -177,18 +163,7 @@ export function RepoDetailPage() {
             <AlertDescription>{data.error}</AlertDescription>
           </Alert>
         )}
-        {busy && latestIndex && (
-          <Alert>
-            <Spinner />
-            <AlertTitle>Mapping this repository</AlertTitle>
-            <AlertDescription>
-              An agent is reading the code and grouping it into modules.{" "}
-              <Link className="underline" to={`/runs/${latestIndex.id}`}>
-                Watch the live log
-              </Link>
-            </AlertDescription>
-          </Alert>
-        )}
+        {busy && latestIndex && <IndexProgress runId={latestIndex.id} />}
 
         <Tabs defaultValue="modules">
           <TabsList variant="line">
@@ -242,7 +217,7 @@ export function RepoDetailPage() {
                           <TableCell>
                             <div className="flex flex-col">
                               <span className="font-medium">{module.name}</span>
-                              <span className="text-muted-foreground max-w-[420px] truncate text-[11px]">
+                              <span className="text-muted-foreground text-2xs max-w-[420px] truncate">
                                 {module.summary}
                               </span>
                             </div>
@@ -268,7 +243,7 @@ export function RepoDetailPage() {
                           <TableCell className="text-right tabular-nums">
                             {module.screens?.length ?? 0}
                           </TableCell>
-                          <TableCell className="text-muted-foreground max-w-[260px] truncate font-mono text-[11px]">
+                          <TableCell className="text-muted-foreground text-2xs max-w-[260px] truncate font-mono">
                             {module.paths.join(", ")}
                           </TableCell>
                         </TableRow>
@@ -346,336 +321,5 @@ export function RepoDetailPage() {
         </Tabs>
       </div>
     </>
-  );
-}
-
-/** Manual deploy, recorded rollouts and four-eyes rollbacks (P8/P10). */
-function DeployPanel({ repo }: { repo: Repo }) {
-  const deploy = useDeployRepo(repo.id);
-  const deployments = useDeployments(repo.id);
-  const rollback = useRollbackRepo(repo.id);
-  const gate = useSecurityGate(repo.id);
-  const { actor, role } = useActor();
-  const demoMode = useAuthConfig().data?.demoMode ?? false;
-  const [override, setOverride] = useState(false);
-  const [reason, setReason] = useState("");
-  const status = repo.lastDeployStatus;
-  const needsReason = demoMode && override && reason.trim().length < 3;
-
-  const rollbackInput = () => ({
-    actor,
-    approvedBy: actor,
-    override: demoMode && override,
-    reason: reason.trim() || undefined,
-  });
-
-  return (
-    <div className="flex max-w-2xl flex-col gap-4">
-      <SecurityGateBanner repoId={repo.id} />
-      <Card>
-        <CardHeader>
-          <CardTitle>Deploy</CardTitle>
-          <CardDescription>
-            Runs the deploy command from the repo&apos;s clone and records the
-            result. Set the command under &quot;Run config&quot;.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <code className="text-xs break-all">
-            {repo.deployCommand ?? "No deploy command configured"}
-          </code>
-          <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            {status ? (
-              <>
-                <Badge
-                  variant={
-                    status === "ok"
-                      ? "default"
-                      : status === "running"
-                        ? "warning"
-                        : "destructive"
-                  }
-                >
-                  {status}
-                </Badge>
-                {repo.deployEnvironment && (
-                  <Badge variant="outline">{repo.deployEnvironment}</Badge>
-                )}
-                {repo.lastDeployAt && <span>{timeAgo(repo.lastDeployAt)}</span>}
-              </>
-            ) : (
-              <span>Never deployed</span>
-            )}
-          </div>
-          {repo.lastDeployOutput && (
-            <pre className="bg-muted max-h-48 overflow-auto rounded p-2 font-mono text-[10px] whitespace-pre-wrap">
-              {repo.lastDeployOutput}
-            </pre>
-          )}
-          <Button
-            className="self-start"
-            disabled={
-              !repo.deployCommand ||
-              deploy.isPending ||
-              gate.data?.allowed === false
-            }
-            onClick={() =>
-              deploy.mutate(
-                { actor },
-                {
-                  onSuccess: () => toast.success("Deploy finished"),
-                  onError: (error) => toast.error(error.message),
-                },
-              )
-            }
-          >
-            {deploy.isPending ? <Spinner /> : null}
-            Deploy now
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Deployment history</CardTitle>
-          <CardDescription>
-            Every rollout is recorded with its SHA and actor. Roll back a
-            successful deployment with the configured command; the approver must
-            be a different identity unless an override is recorded.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <span>Rollback command:</span>
-            <code className="break-all">
-              {repo.rollbackCommand ?? "Not configured under Run config"}
-            </code>
-          </div>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <span>
-              Approving as <strong className="text-foreground">{actor}</strong>{" "}
-              ({role})
-            </span>
-            {demoMode && (
-              <label className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={override}
-                  onChange={(event) => setOverride(event.target.checked)}
-                />
-                Override four-eyes
-              </label>
-            )}
-            {demoMode && override && (
-              <Input
-                aria-label="Override reason"
-                className="h-7 w-52"
-                placeholder="Reason for override"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            )}
-          </div>
-          {deployments.data?.length ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>Kind</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>SHA</TableHead>
-                  <TableHead>By</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {deployments.data.map((item: Deployment) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="whitespace-nowrap">
-                      {timeAgo(item.createdAt)}
-                    </TableCell>
-                    <TableCell>{item.kind}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={item.status === "ok" ? "default" : "outline"}
-                      >
-                        {item.status}
-                      </Badge>
-                      {item.override && (
-                        <Badge variant="warning">override</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {shortSha(item.sha)}
-                    </TableCell>
-                    <TableCell>{item.actor}</TableCell>
-                    <TableCell>
-                      {item.kind === "deploy" &&
-                        item.status === "ok" &&
-                        !item.rolledBackAt && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              !repo.rollbackCommand ||
-                              rollback.isPending ||
-                              needsReason ||
-                              gate.data?.allowed === false
-                            }
-                            onClick={() =>
-                              rollback.mutate(
-                                {
-                                  deploymentId: item.id,
-                                  input: rollbackInput(),
-                                },
-                                {
-                                  onSuccess: () =>
-                                    toast.success("Rollback finished"),
-                                  onError: (error) =>
-                                    toast.error(error.message),
-                                },
-                              )
-                            }
-                          >
-                            Roll back
-                          </Button>
-                        )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              No deployments recorded yet.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function RunConfigForm({ repo }: { repo: Repo }) {
-  const update = useUpdateRunConfig(repo.id);
-  const [config, setConfig] = useState<RunConfig>({
-    installCommand: repo.installCommand,
-    buildCommand: repo.buildCommand,
-    testCommand: repo.testCommand,
-    deployCommand: repo.deployCommand,
-    deployEnvironment: repo.deployEnvironment,
-    rollbackCommand: repo.rollbackCommand,
-    previewCommand: repo.previewCommand,
-    previewPort: repo.previewPort,
-    runtimeCheckUrl: repo.runtimeCheckUrl,
-    runtimeCheckEnabled: repo.runtimeCheckEnabled,
-  });
-  const field = (
-    key: Exclude<keyof RunConfig, "previewPort" | "runtimeCheckEnabled">,
-    label: string,
-    hint: string,
-  ) => (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={key}>{label}</Label>
-      <Input
-        id={key}
-        className="font-mono"
-        value={config[key] ?? ""}
-        placeholder="Not set"
-        onChange={(event) =>
-          setConfig({ ...config, [key]: event.target.value || null })
-        }
-      />
-      <span className="text-muted-foreground text-[11px]">{hint}</span>
-    </div>
-  );
-
-  return (
-    <form
-      className="flex max-w-xl flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        update.mutate(config, {
-          onSuccess: () => toast.success("Run config saved"),
-          onError: (error) => toast.error(error.message),
-        });
-      }}
-    >
-      <p className="text-muted-foreground text-xs">
-        Detected by the indexer. Gantry runs these in each change's worktree to
-        verify it before you review.
-      </p>
-      {field("installCommand", "Install", "Runs first, e.g. bun install")}
-      {field("buildCommand", "Build", "Used when there is no test command")}
-      {field(
-        "testCommand",
-        "Test",
-        "Must exit 0 for a change to pass verification",
-      )}
-      {field(
-        "deployCommand",
-        "Deploy command",
-        "Runs after the PR is opened, e.g. gh api repos/:owner/:repo/deployments",
-      )}
-      {field(
-        "deployEnvironment",
-        "Deploy environment",
-        "e.g. production or staging, recorded with the deploy",
-      )}
-      {field(
-        "rollbackCommand",
-        "Rollback command",
-        "Reverses a deploy; $GANTRY_SHA is the target, $GANTRY_PREVIOUS_SHA the current commit",
-      )}
-      {field(
-        "previewCommand",
-        "Preview command",
-        "Serves a change worktree, e.g. npm run dev -- --host 0.0.0.0; $PORT is set",
-      )}
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="previewPort">Preview port</Label>
-        <Input
-          id="previewPort"
-          className="font-mono"
-          value={config.previewPort ?? ""}
-          placeholder="Auto"
-          onChange={(event) =>
-            setConfig({
-              ...config,
-              previewPort: event.target.value
-                ? Number(event.target.value)
-                : null,
-            })
-          }
-        />
-        <span className="text-muted-foreground text-[11px]">
-          Optional fixed port; leave blank to pick a free one
-        </span>
-      </div>
-      {field(
-        "runtimeCheckUrl",
-        "Runtime check URL",
-        "Checked live; defaults to healthCheckUrl when blank",
-      )}
-      <div className="flex items-center gap-2">
-        <input
-          id="runtimeCheckEnabled"
-          type="checkbox"
-          checked={config.runtimeCheckEnabled}
-          onChange={(event) =>
-            setConfig({ ...config, runtimeCheckEnabled: event.target.checked })
-          }
-        />
-        <Label htmlFor="runtimeCheckEnabled">
-          Enable scheduled runtime checks
-        </Label>
-      </div>
-      <div>
-        <Button type="submit" disabled={update.isPending}>
-          {update.isPending && <Spinner />}
-          Save
-        </Button>
-      </div>
-    </form>
   );
 }

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ConfirmAction } from "@/components/common/confirm-action";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   RiArrowRightLine,
   RiCloseCircleLine,
@@ -124,7 +126,7 @@ export function RunDetailPage() {
           />
           {isChange && data.prompt && (
             <div className="mt-6 border-t pt-4">
-              <div className="text-muted-foreground text-[10px] font-medium tracking-wider uppercase">
+              <div className="text-muted-foreground text-3xs font-medium tracking-wider uppercase">
                 Request
               </div>
               <p className="mt-1.5 text-xs whitespace-pre-wrap">
@@ -220,7 +222,7 @@ export function RunDetailPage() {
                 </TabsContent>
               )}
               <TabsContent value="tests">
-                <pre className="code-scroll bg-muted/30 max-h-[70vh] overflow-auto border p-3 font-mono text-[11.5px] leading-5 whitespace-pre-wrap">
+                <pre className="code-scroll bg-muted/30 text-2xs max-h-[70vh] overflow-auto border p-3 font-mono leading-5 whitespace-pre-wrap">
                   {data.verifyOutput || "No test output."}
                 </pre>
               </TabsContent>
@@ -282,13 +284,18 @@ function HeaderActions({ run }: { run: Run }) {
           {run.previewStatus === "failed" ? "Retry preview" : "Preview"}
         </Button>
       )}
-      {run.prUrl && (
+      {run.prUrl && !run.prUrl.startsWith("local:") && (
         <Button
           render={<a href={run.prUrl} target="_blank" rel="noreferrer" />}
         >
           <RiGitPullRequestLine data-icon="inline-start" />
           View pull request
         </Button>
+      )}
+      {run.prUrl?.startsWith("local:") && (
+        <span className="text-muted-foreground font-mono text-xs">
+          Branch ready: {localBranchLabel(run.prUrl)}
+        </span>
       )}
       {run.kind === "change" && run.status === "failed" && (
         <Button
@@ -303,16 +310,21 @@ function HeaderActions({ run }: { run: Run }) {
         </Button>
       )}
       {(isActive(run.status) || run.status.startsWith("awaiting")) && (
-        <Button
-          variant="destructive"
-          disabled={cancel.isPending}
-          onClick={() =>
+        <ConfirmAction
+          trigger={
+            <Button variant="destructive" disabled={cancel.isPending}>
+              <RiCloseCircleLine data-icon="inline-start" />
+              Cancel
+            </Button>
+          }
+          title="Cancel this run?"
+          description="The agent stops and the worktree is kept for inspection."
+          confirmLabel="Cancel run"
+          destructive
+          onConfirm={() =>
             cancel.mutate(undefined, { onError: (e) => toast.error(e.message) })
           }
-        >
-          <RiCloseCircleLine data-icon="inline-start" />
-          Cancel
-        </Button>
+        />
       )}
     </>
   );
@@ -328,7 +340,10 @@ function ActionBar({ run }: { run: Run }) {
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState("");
   const { actor, role } = useActor();
-  const demoMode = useAuthConfig().data?.demoMode ?? false;
+  // The override only exists when four-eyes is on; by default one signed-in person approves.
+  const authConfig = useAuthConfig().data;
+  const demoMode =
+    (authConfig?.demoMode ?? false) && (authConfig?.requireFourEyes ?? false);
   const rollout = useRollout(run.repoId);
   const merge = useMergeRun();
   const onError = (error: Error) => toast.error(error.message);
@@ -349,10 +364,9 @@ function ActionBar({ run }: { run: Run }) {
       )}
       {demoMode && (
         <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={override}
-            onChange={(event) => setOverride(event.target.checked)}
+            onCheckedChange={(checked) => setOverride(checked)}
           />
           Override four-eyes
         </label>
@@ -412,9 +426,16 @@ function ActionBar({ run }: { run: Run }) {
               Approving lets the maker write code on{" "}
               <span className="font-mono">{run.branch}</span>. Nothing touches{" "}
               <span className="font-mono">
-                {run.repo?.defaultBranch ?? "main"}
+                {run.baseBranch ?? run.repo?.workingBranch ?? "main"}
               </span>
               .
+              {run.baseBranch && run.baseBranch !== run.repo?.workingBranch && (
+                <>
+                  {" "}
+                  Planned from the catalog indexed on{" "}
+                  <span className="font-mono">{run.repo?.workingBranch}</span>.
+                </>
+              )}
             </span>
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setRevising(true)}>
@@ -459,6 +480,18 @@ function ActionBar({ run }: { run: Run }) {
             Approve & open PR
           </Button>
         </div>
+      </div>
+    );
+  }
+
+  if (run.status === "pr_opened" && run.prUrl?.startsWith("local:")) {
+    return (
+      <div className="bg-card flex items-center border-t px-6 py-3">
+        <span className="text-muted-foreground text-xs">
+          Local only, no pull request. Branch{" "}
+          <span className="font-mono">{localBranchLabel(run.prUrl)}</span> is
+          ready to review and merge in your folder.
+        </span>
       </div>
     );
   }
@@ -523,4 +556,10 @@ function ActionBar({ run }: { run: Run }) {
   }
 
   return null;
+}
+
+/** `local:/path/to/repo#gantry/abc123` → "gantry/abc123 in /path/to/repo". */
+function localBranchLabel(prUrl: string) {
+  const [path, branch] = prUrl.slice("local:".length).split("#");
+  return `${branch} in ${path}`;
 }

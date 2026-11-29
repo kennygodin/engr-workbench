@@ -9,6 +9,10 @@ import {
   routeOf,
   type SessionIdentity,
 } from './auth-policy';
+import { authorizeRoute as authorize } from './auth-policy';
+import { withFourEyes } from '../identity/four-eyes.test-util';
+
+withFourEyes();
 
 const maker: SessionIdentity = { id: 'maker-id', name: 'maker', role: 'maker' };
 const checker: SessionIdentity = {
@@ -247,5 +251,36 @@ describe('request helpers', () => {
       ),
     ).toThrow();
     expect(() => parseBootstrapUsers('not json')).toThrow();
+  });
+});
+
+describe('route authorization without four-eyes (default)', () => {
+  it('lets any role act, except user management', () => {
+    for (const role of ['maker', 'checker', 'admin'] as const) {
+      expect(
+        authorize({
+          method: 'POST',
+          path: '/runs/x/approve-change',
+          role,
+          requireFourEyes: false,
+        }).allowed,
+      ).toBe(true);
+      expect(
+        authorize({
+          method: 'POST',
+          path: '/repos/x/deploy',
+          role,
+          requireFourEyes: false,
+        }).allowed,
+      ).toBe(true);
+    }
+    expect(
+      authorize({
+        method: 'POST',
+        path: '/auth/users',
+        role: 'maker',
+        requireFourEyes: false,
+      }).allowed,
+    ).toBe(false);
   });
 });

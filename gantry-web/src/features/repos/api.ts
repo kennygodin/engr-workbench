@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api } from "@/lib/api-client";
 import type { Deployment, GithubRepo, Repo, Run } from "@/lib/types";
 
@@ -49,11 +50,78 @@ export function useGithubRepos(owner: string | null) {
   });
 }
 
+type BranchList = { defaultBranch: string; branches: string[] };
+
+/** Branches of a repo that is not connected yet, for the connect dialog. */
+export function useGithubBranches(
+  fullName: string | null,
+  defaultBranch?: string,
+) {
+  return useQuery({
+    queryKey: ["github", "branches", fullName],
+    queryFn: () =>
+      api.get<string[]>(
+        `/github/branches?repo=${encodeURIComponent(fullName ?? "")}&default=${encodeURIComponent(defaultBranch ?? "")}`,
+      ),
+    enabled: fullName !== null,
+    staleTime: 60 * 1000,
+  });
+}
+
+/** Branches of a connected repo. */
+export function useRepoBranches(id: string) {
+  return useQuery({
+    queryKey: ["repos", id, "branches"],
+    queryFn: () =>
+      api.get<BranchList & { workingBranch: string }>(`/repos/${id}/branches`),
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useSwitchBranch(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (workingBranch: string) =>
+      api.patch<Repo>(`/repos/${id}`, { workingBranch }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+      void client.invalidateQueries({ queryKey: repoKeys.all });
+      void client.invalidateQueries({ queryKey: ["runs"], exact: false });
+    },
+  });
+}
+
+export type LocalRepoInfo = {
+  root: string;
+  currentBranch: string | null;
+  branches: string[];
+  githubFullName: string | null;
+};
+
+/** Reads a folder on the API machine: is it a git repo, which branches, is it on GitHub. */
+export function useInspectLocal() {
+  return useMutation({
+    mutationFn: (path: string) =>
+      api.get<LocalRepoInfo>(
+        `/repos/local/branches?path=${encodeURIComponent(path)}`,
+      ),
+  });
+}
+
+export function useAddLocalRepo() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { path: string; branch?: string }) =>
+      api.post<{ repo: Repo; run: Run }>("/repos/local", input),
+    onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
+  });
+}
+
 export function useConnectRepo() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (fullName: string) =>
-      api.post<{ repo: Repo; run: Run }>("/repos", { fullName }),
+    mutationFn: (input: { fullName: string; branch?: string }) =>
+      api.post<{ repo: Repo; run: Run }>("/repos", input),
     onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
   });
 }
@@ -130,10 +198,24 @@ export function useDeployRepo(id: string) {
 
 /** Deployment history for the repo (P10). */
 export function useDeployments(id: string) {
+  const client = useQueryClient();
+  const wasRunning = useRef(false);
   return useQuery({
     queryKey: ["repos", id, "deployments"],
-    queryFn: () => api.get<Deployment[]>(`/repos/${id}/deployments`),
-    refetchInterval: 15_000,
+    queryFn: async () => {
+      const list = await api.get<Deployment[]>(`/repos/${id}/deployments`);
+      const running = list.some((item) => item.status === "running");
+      // A deploy just finished: the repo's last-deploy status changed too.
+      if (wasRunning.current && !running)
+        void client.invalidateQueries({ queryKey: repoKeys.detail(id) });
+      wasRunning.current = running;
+      return list;
+    },
+    // Deploys run on the worker; poll quickly while one is in flight.
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => item.status === "running")
+        ? 3_000
+        : 15_000,
   });
 }
 
@@ -161,5 +243,23 @@ export function useShareRepo(id: string) {
   return useMutation({
     mutationFn: () =>
       api.post<{ token: string; url: string }>(`/repos/${id}/share`),
+  });
+}
+
+export type NewProjectInput = {
+  name: string;
+  description?: string;
+  type?: "frontend" | "backend";
+  visibility?: "private" | "public";
+  local?: boolean;
+};
+
+/** Creates a repo (GitHub or a local folder); with a type it also opens a scaffold run. */
+export function useCreateProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewProjectInput) =>
+      api.post<{ repo: Repo; run: Run }>("/repos/new", input),
+    onSuccess: () => client.invalidateQueries({ queryKey: repoKeys.all }),
   });
 }

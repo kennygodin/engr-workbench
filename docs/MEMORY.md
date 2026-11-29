@@ -1,9 +1,340 @@
 # Project memory — WayaBank Automation (Gantry)
 
 > Durable state for the team and for agents. Update this file after every milestone.
-> Last updated: **2026-11-26**
+> Last updated: **2026-11-29**
 
 ## 0. Resume here (fresh session)
+
+### Phase 3 done (2026-11-29): single-human approval
+
+Default: the AI maker and checker do the work and ONE signed-in person approves; the requester
+may approve their own change, and any role may act (only user management needs an admin).
+`REQUIRE_FOUR_EYES=true` restores the old rules (distinct approver, checker/admin role, admin-only
+rollback/merge/rollout policy, audited override when `AUTH_DEMO_MODE=true`). The switch is
+`approvalSettings` in `identity/approval-policy.ts`, set once at boot by `configureApprovals` in
+`main.ts` and `worker.ts`; `evaluateApproval`, `authorizeRoute` and `checkOverrideAllowed` accept
+`requireFourEyes` to override it (tests use `withFourEyes()`). `/auth/config` returns
+`requireFourEyes`; the web hides the override UI unless four-eyes and demo mode are both on.
+Phase 2 is complete (see Phase 6 progress for #40 and #42).
+
+### Phase 4 done (2026-11-29): UI consistency (AUDIT #30–#35, #38)
+
+Added shadcn `select`, `checkbox`, `switch`, `radio-group`, `alert-dialog` (base-lyra, Base UI).
+All 19 native `<select>` now use `components/common/option-select.tsx` (`OptionSelect`,
+`plainOptions`); `BranchSelect` wraps it. All 10 native checkboxes use `ui/checkbox`. Delete
+story/criterion/test case, cancel run, Deploy now and Roll back go through
+`components/common/confirm-action.tsx` (`ConfirmAction`). `api-client` has
+`setUnauthorizedHandler`: a 401 on a non-`/auth/` call clears the session so `RequireAuth` sends
+the person to `/login`; a non-JSON error body no longer throws `SyntaxError`. Live log batches
+events per 100 ms, keeps the newest 2000, memoises lines and debounces the query invalidations
+(`runs/api.ts`). Type scale `text-2xs`/`text-3xs` in `index.css` replaces `text-[11px]`/`[10px]`;
+the two raw `<button>`s are `Button`. Empty-state titles read "No X yet" (`EmptyState` already
+wraps `ui/empty`, so #34 needed only the wording). `RadioGroup`/`Switch` are installed but unused.
+**Not done:** #36 (splitting `module-detail-page.tsx`, `requirements-panel.tsx`,
+`repo-detail-page.tsx`; moved to phase 7). Typecheck, build and prettier pass. Checked in a
+browser 2026-11-29: branch select, module select with the `""` "Whole repository" option, status
+select, remove-story confirm dialog (Keep leaves the row), empty-state wording. The select popup
+is `w-auto max-w-md min-w-(--anchor-width)` so long branch names are not clipped.
+
+### Phase 5 progress (2026-11-29): end-to-end per repo type
+
+Baseline: migrations applied, `bun run check` 169 pass. Single-human approval (no actor body; the
+approve endpoints reject `actor`). Each run went plan → approve → maker → checker → verify →
+awaiting change approval with free OpenCode models:
+- **Local-only backend** (`POST /repos/local`, Node + `node --test`): indexed in about 1 min;
+  plan 30 s; change + checker + verify about 1 min; approve → `pr_opened local:<path>#gantry/<id>`.
+  The branch was pushed into the source folder; its `main` was untouched. PASS.
+- **GitHub backend** (`kennygodin/nest-fintech`, NestJS + jest): `GET /health` + unit test, verify
+  green (9 tests). Approved → PR opened: `kennygodin/nest-fintech#24` (base `main`, author the
+  human, no attribution lines). PASS. Flaw: PR title and commit message are the prompt cut off
+  mid-word ("…unit te…"); move to phase 6.
+- **GitHub frontend** (`QUICKEX-CARD-PORTAL-FRONTEND`, Vite): README change, `npm run build`
+  verify green. Cancelled before approval so no PR opens on a WAYA repo. PASS to that point.
+Observation: the worker runs one run at a time (the second run waited about 4 min in `queued`).
+Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
+
+### Phase 6 progress (2026-11-29)
+
+- PR title / commit subject: `pipeline/titles.ts` `shortTitle` cuts at a word boundary (test added).
+- Minor list: `generating` added to `ACTIVE` (`runs.service.ts`); the `run_failed` alert now
+  carries the run's error, not the status label; `exec()` keeps only the newest 4 MB per stream;
+  `listRepos` limit is 1000. The `costUsd` note was stale (the engine already reads `step_finish`
+  cost; free models report 0). #13 was already done (see "AUDIT #13" below).
+- **#42 new project from a template:** `POST /repos/new` takes `type` (`frontend` | `backend`),
+  `visibility`, `local`. Templates are fixed files in `modules/scaffold/templates.ts` (Vite + React
+  + TS + Vitest; NestJS + Jest), installed, built and tested once to prove they work. The repo row
+  gets the template's run config and `status: ready`; a `change` run with `scope.scaffold` and a
+  pre-filled plan waits in `awaiting_plan_approval`. `PipelineService.scaffold` writes the files
+  (no model, no checker), verifies, then waits for change approval → PR (GitHub) or a `gantry/*`
+  branch in the folder (local). Local projects live in `~/.gantry/projects/<name>`. No indexing
+  until the PR merges: re-index afterwards. Web: "New project" dialog on the repos page. Verified
+  with a local backend end to end and a local frontend through the dialog up to plan approval.
+  Not run against GitHub (it would create a real repo). The description is stored in the README
+  only; adapting the template with the planner is not done.
+- **#40 (e) done:** indexing is cancellable. `IndexProcessor.process` watches the DB for a cancel
+  and aborts the clone/agent through `abortContext`; a cancelled index puts the repo back to
+  `ready` (it was indexed before) or `failed: Cancelled` (never indexed). The repo page banner
+  (`IndexProgress`) shows the latest log line and a Cancel button. Checked on nest-fintech: cancel
+  after 25 s stopped the agent, run `cancelled`, repo `ready`.
+- **#40 (b) and (f) closed as not needed:** (b) git uses the existing credential helper with
+  `http.lowSpeedLimit` and timeouts, so no token handling; (f) indexing already starts with the
+  clone, so a separate clone job would only add a queue hop.
+- Test repos from phase 5/6 (`local/*`) were deleted from the DB, `~/.gantry` and worktrees.
+
+### Closed out (2026-11-29)
+
+Phases 1 to 6 and #36 are done. Branch `gantry/ci-integration` is pushed and PR #15 is open against
+`main` (`kennygodin/engr-workbench`); it waits for a person to review and merge. The phase 5 test PR
+`kennygodin/nest-fintech#24` was closed (its branch `gantry/9e82c8ec` is still on GitHub). Still open:
+#43 (deferred), creating a GitHub repo from a template (untested), the auto-fix loop after a failed
+verify (untested), the Waya AI gateway (untested). `.claude/settings.json` has local permission
+changes and is intentionally not committed.
+
+### Retry-loop check (2026-11-29)
+
+Local repo with a test that can never pass (`double(2)` must equal 5) and a vague request: attempt 1
+failed verify and the loop retried with the test output as feedback. Attempts 2 and 3 each hit the
+20-minute agent timeout and the run ended `failed: Maker failed: Timed out after 20 minutes`, no
+step left running. So the loop terminates cleanly, but a doomed task cost about 40 minutes. Fix:
+`agents/agent-timeout.ts` `isAgentTimeout`; the pipeline now fails the run at the first maker
+timeout instead of retrying it. Also seen: the maker's `bash` is not sandboxed to the worktree
+(it listed `~/.gantry` and searched `/` while stuck). Not fixed: needs OS-level sandboxing or a
+read-path deny list in the OpenCode agent config; add it to a later hardening phase.
+Test repos from this check were deleted.
+
+### Waya AI gateway check (2026-11-29)
+
+`waya/platform` works for every role (index, plan, maker, checker). On a local repo: index 25 s,
+a full change (plan, make, check, verify) in 54 s with the checker approving and tests green, cost
+$0.0035 reported. Free OpenCode models took minutes for the same steps. To use it, set
+`AGENT_MODEL_INDEX`, `AGENT_MODEL_PLAN`, `AGENT_MODEL_MAKER`, `AGENT_MODEL_CHECKER` and
+`AGENT_MODEL_AUDIT` to `waya/platform` in `gantry-api/.env`. The provider is already in
+`~/.config/opencode/opencode.json` with `apiKey` = `{env:WAYA_API_KEY}`, so **the worker process
+must have `WAYA_API_KEY` in its environment**: it is exported in `~/.zshrc`, which a worker started
+from a non-interactive shell or an IDE does not load (symptom: every run fails with a 401 "No valid
+API key"). Start the worker from a terminal that has the variable. Staging gateway, so code in
+prompts goes to WayaBank's own service, not to Anthropic.
+
+### Catalog gaps fixed (2026-11-29): stories, criteria, screens, test cases
+
+After a real index of WAYABANK-B2B-WEB the Stories, Screens and Test cases tabs were empty. Causes:
+the index prompt never asked for module-level acceptance criteria or screens (the schema had
+them); module user stories were only on features; and test cases were never read from code (only
+manual entry; `testFiles` just lists paths). Fixes: the index prompt now asks for acceptance
+criteria and, for frontends, screens (name, route path, title, description: catalog metadata,
+nothing is rendered); module stories fall back to the features' stories (`storiesOf` in
+`index.processor.ts`); test cases are read from the test files with static parsing, no model
+(`indexing/test-cases.ts`: JS/TS describe/it/test, Python, Go, JUnit/xUnit/NUnit/Rust), run after
+every index and rebuild, stored with `TestCase.source = 'index'` (migration
+`20261129130000_add_test_case_source`; manual cases are never touched; results survive a re-scan).
+`POST /modules/:id/test-cases/scan` and a "Scan test files" button re-read a module for free.
+Scanning the existing B2B catalog gave 75 cases across 11 modules. Stories, criteria and screens
+for already-indexed modules need a re-index (model call); the new test cases do not.
+
+### Readable model errors (2026-11-29)
+
+A run showed "Model unavailable ({"type":"step_start",...". That text was the first of the last
+five stdout lines, not the error. `agents/opencode-errors.ts` `openCodeErrorMessage` now pulls the
+`error` event (status, type, message) out of OpenCode's JSON output, so retry notes, run errors and
+repo errors say e.g. "HTTP 503: ..." or "HTTP 401: provider.auth: No valid API key". The retry
+itself is unchanged: transient failures (429, 5xx, network) retry after 10 s, 30 s and 60 s, and a
+success carries on as if nothing happened.
+
+### GitHub outage no longer loses an approved change (2026-11-29)
+
+Run `d431a9ea` (B2B-WEB, loading spinner) was approved and then failed at `gh pr create` with
+`HTTP 504 Gateway Timeout`. Two fixes. (1) `common/utils/retry.ts` `retryTransient`: the push and
+the `gh pr list/create` calls retry gateway errors, rate limits and dropped connections after 5 s,
+15 s and 45 s; after a failed create it looks for a PR that GitHub may have made anyway. (2)
+`RunsService.retry` resumes at the PR step (`resumesAtPr`: change approved, branch and worktree
+still there, verify not failed) instead of re-running the maker and checker; otherwise it starts
+over and clears `changeApprovedAt` so the new result needs a new approval. The `pr` step is
+closed as failed instead of staying "running". After a restart, Retry on that run opens the PR.
+
+### Later phases (decided 2026-11-29)
+
+- **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
+- **Phase 7, structure:** #36 done 2026-11-29 (below). #43 (several branches per repo) stays
+  deferred unless per-branch catalogs are needed.
+
+### AUDIT #36 done (2026-11-29): oversized page files split
+
+Pure moves, no behaviour change. `module-detail-page.tsx` 1263 → 266 lines, with
+`modules/components/` `stories-panel`, `versions-panel`, `editable-feature`, `module-tests-panel`,
+`request-change-card` and `modules/actor.ts`. `repo-detail-page.tsx` 738 → 325 with
+`repos/components/` `deploy-panel`, `run-config-form`, `branch-switcher`.
+`requirements-panel.tsx` 728 → 39: `requirements-section` (417), `documents-section` (333) and a
+`use-generation-redirect` hook. Typecheck, build and prettier pass; opened in a browser: module
+tabs (features, versions, test cases), repo Requirements, Deploy and Run config tabs, no console
+errors.
+
+### Agent architecture (2026-11-29 refactor)
+
+The pipeline only sees `AGENT_ADAPTER`, a `ResilientAgent` (`agents/resilient-agent.ts`: bad-JSON
+retry in the same session, backoff on 429/network, no retry when cancelled) around one
+`AgentEngine` (`agents/opencode.engine.ts` or `claude-sdk.engine.ts`, one attempt each; shared
+output parsing in `structured-output.ts`). Config is `config.agent` (`driver`, `models.*`,
+`timeoutMs`, `opencode.bin`; env names unchanged). A new model provider (Anthropic, Waya AI) is
+a model string; a new engine is one class implementing `AgentEngine` plus an entry in
+`agents.module.ts`. Earlier notes below that mention `opencode.adapter.ts` now live in
+`opencode.engine.ts` / `resilient-agent.ts`.
+
+### NEXT SESSION — start here (updated 2026-11-29)
+
+**Goal of the next work:** full audit of gantry-api, the worker and gantry-web, then fix what it
+finds. Work happens in phases; finish and record each phase here before starting the next.
+
+1. **Audit (use Opus).** Write a ranked punch list to `docs/AUDIT.md` (reliability, slowness,
+   UI consistency). Do not fix anything in this phase.
+2. **Reliability.** Slow clone/index, free-model JSON failures, timeouts, retries, speed of
+   applying changes.
+3. **Single-human approval.** Product decision from the MD: the AI maker and AI checker are the
+   default pipeline, and ONE signed-in person approves. Remove the need to log in as separate
+   maker/checker/admin accounts. Keep four-eyes (distinct approvers) as an optional setting that
+   is OFF by default, because the MD's list also names "human maker/checker".
+4. **UI consistency.** Replace native `<select>` with the shadcn `Select`; check dialogs,
+   buttons, spacing and empty states against the shadcn components already in use.
+5. **End-to-end check** per repo type, then update this file.
+
+**Phase 1 done (2026-11-29):** `docs/AUDIT.md` holds 43 ranked items (P0 governance → P3 UI)
+plus a suggested phase-2 order. #39–#43 are new features added at the user's request: choose a
+branch, fast and safe clone, add a repo from a local path, scaffold a new frontend or backend
+project, and several branches or sources per repo. **Decision (2026-11-29): one catalog per repo**, indexed on
+a new `workingBranch`; runs on other branches reuse it and show a warning; #43 deferred. Nothing fixed yet. Next: phase 2, starting
+with AUDIT #1–#2.
+
+**Phase 2 progress (2026-11-29):** AUDIT #1 and #2 done in `opencode.adapter.ts`. Role
+`instructions` now lead the prompt (OpenCode has no system-prompt flag). Roles run on inline
+agents passed through `OPENCODE_CONFIG_CONTENT`: `gantry-readonly` (index/plan/checker/audit)
+denies edit/write/bash/webfetch/task, so the tools are removed even under `--auto`;
+`gantry-maker` denies `git commit|push|checkout|switch|reset` and `gh`. Checked by hand:
+read-only agent could not create files; maker wrote a file and could not commit. `effort` is
+still ignored by this adapter. Next: #8–#10 + #40 (clone), then #39, #41, #13, as in
+`docs/AUDIT.md` "Suggested order".
+
+**Clone block (2026-11-29):** AUDIT #8, #9, #10 and #40 (a)(c)(d) done in `workspaces.service.ts`
+and `exec.ts`. First clone is `git clone --filter=blob:none --depth 1` into `<repo>.cloning`,
+renamed on success, 2 retries with backoff, 10 min cap. Every git call has a timeout and
+git's low-speed cut-off; `gh pr create` has one too. `syncClone`, `createWorktree` and
+`removeWorktree` share a per-repo in-process lock (not a Redis lock: it holds only while the
+worker is one process; API-side callers aren't covered). `exec` now sends SIGKILL 5 s after
+SIGTERM. Uses the existing git credential helper (no token passing). Not done: #40 (b) token
+via `gh auth token`, (e) clone progress on the repo card, (f) separate `clone` job. Next: #39
+(branch choice, fixes #12).
+
+**AUDIT #39 + #12 (2026-11-29):** `Repo.workingBranch` (backfilled from `default_branch`; migration
+`20261129090000_add_working_branch`, **not yet applied: DB was down, run `bun run db:deploy`**)
+is the branch that is cloned, indexed and used as PR base; `defaultBranch` is informational.
+`Run.baseBranch` (null = working branch) is set per change. Git fetches use an explicit refspec,
+so switching branches needs no clone delete. Re-connect no longer overwrites the branch.
+API: `GET /repos/:id/branches`, `GET /github/branches?repo=`, `PATCH /repos/:id {workingBranch}`
+(re-indexes), `branch` on connect, `baseBranch` on change runs. Web: `BranchSelect` (native
+select, swap in phase 4) in the connect dialog, repo header ("Switch and re-index"), change
+form (warns when the catalog was indexed on another branch) and run page. One catalog per repo
+holds. Not run end to end against GitHub yet. Next: #41 (local path), #13 (free-model failures).
+
+**AUDIT #41 (2026-11-29):** add a repo from a folder. Migration `20261129100000_add_local_repo_source`
+(applied locally): `Repo.sourcePath`, `Repo.localOnly`. `POST /repos/local {path, branch?}` and
+`GET /repos/local/branches?path=` (checks it's a git repo, lists branches, reads origin).
+Gantry clones from the folder with `git clone --local`; the folder is only read. GitHub origin:
+behaves like a connected repo and attaches to the existing row if already connected (#43).
+No GitHub origin: `localOnly`, named `local/<folder>`, no PR; `pushAndOpenPr` pushes
+`gantry/*` back to the folder and stores `local:<path>#<branch>` in `run.prUrl` (the run page
+shows it as text). Test: `workspaces.local.test.ts` (real git). Known limit: for a GitHub-linked
+folder, a branch that exists only locally (never pushed) fails the first sync fetch. Web: "Local
+folder" tab in the connect dialog. Next: #13 (free-model failures).
+
+**AUDIT #13 (2026-11-29):** `opencode.adapter.ts` retries transient model failures (429, rate
+limit, overload, 5xx, dropped connections; not timeouts) after 10 s / 30 s / 60 s, with a log
+line per retry, and bad-JSON output twice (was once). In the pipeline a maker failure now costs
+one attempt (feedback tells the next attempt to continue) instead of failing the run, and the
+checker gets one extra try. The 20-minute timeout is still not retried. Test:
+`opencode.adapter.test.ts`. Next in AUDIT order: #5, #6, #15 together (shared abort path),
+then #3 and #4, then #25/#26 (speed).
+
+**AUDIT #5, #6, #15 (2026-11-29):** `exec()` runs each child in its own process group, kills the
+whole group on timeout (SIGTERM, then SIGKILL after 5 s) and reports `timedOut`/`aborted`; the
+worker kills live children on exit/SIGINT/SIGTERM. `abortContext` (AsyncLocalStorage) lets a
+job abort every exec inside it: `PipelineService.guard` polls the DB every 2 s and aborts when a
+run is cancelled, so the agent, install and tests stop at once (the adapter doesn't retry an
+aborted run). Status changes are atomic: `RunStateService.claim/setStatusIf` do a conditional
+`updateMany`; approve plan/change, revise, retry and cancel claim the run first (loser gets
+409), and plan/generate/execute finish with `setStatusIf` so they can't overwrite `cancelled`.
+Tests: `exec.test.ts`. Not covered: the abort watcher is only in the pipeline `guard`, so cancel
+doesn't yet stop index/test/security jobs; `dev:worker` still uses `--watch` (#16). Next: #3 and
+#4 (diff edits reaching the PR; no deploy of the unmerged branch), then #25/#26.
+
+**AUDIT #3, #4 (2026-11-29):** an edited diff now reaches the PR. `editDiff` rejects a patch that
+doesn't apply to `baseSha` (`checkPatch`, throwaway index). `openPr` resets the worktree to
+`baseSha`, applies `run.diff` as one commit (`replaceWithPatch`), re-runs verify, and if tests
+fail returns the run to `awaiting_change_approval` with an error instead of pushing. `openPr`
+no longer deploys the unmerged branch: deployment happens after the merge (rollout policy, P13)
+or from the manual Deploy panel. Tests added to `workspaces.local.test.ts`. Not run end to end
+with a real edited diff. Next: #25/#26 (speed), then #16-#24 reliability leftovers.
+
+**AUDIT #25, #26 (2026-11-29):** a bad-JSON retry now continues the same OpenCode session
+(`--session <id>`, checked that it works across `--standalone` runs) and only asks for the JSON,
+instead of re-running the whole task. Dependency installs: `WorkspacesService.installDeps` keys
+on the install command plus root manifests/lockfiles; a worktree skips the install when its
+marker matches (verify runs it every attempt), and a new worktree with the same key is seeded
+from `~/.gantry/cache/deps/<key>/node_modules` (copy-on-write clone on APFS; newest 5 kept).
+Non-Node repos (no manifest) install as before. Test in `workspaces.local.test.ts`. Caveat:
+a cached node_modules is reused as-is, so a postinstall that depends on the worktree path
+could misbehave; delete `~/.gantry/cache/deps` if installs look wrong. Next: remaining
+reliability items (#8 GitHubService timeouts, #14, #16-#24), #27/#28, then phase 3.
+
+**Reliability leftovers (2026-11-29):** done: #8 every `gh` call in `GithubService` has a 60 s
+timeout; #14 interactive transactions use `TX_OPTIONS` (10 s wait, 120 s timeout; not batched
+into createMany); #16 `dev:worker` no longer uses `--watch` (`dev:worker:watch` does), and
+pipeline/index/deploy jobs have `maxStalledCount: 0` plus a `failed` handler that marks the run
+(or repo/deployment) failed; #17 index/rebuild steps are always finished on error and a missing
+rebuild module no longer leaves the run pending; #18 `AuditReport.error` + "Audit failed" state;
+#19 agent prompts go on stdin (`exec({stdin})`); #20 `RunEventsService.emit` never throws (no
+batching); #21 manual deploy and rollback run on a new `deploy` queue (`DeployProcessor`,
+`Deployment.rollbackOfId`), the API returns right away and the UI polls, and a second deploy
+while one runs gets a 409; #22 SSE honours `Last-Event-ID`, ignores a bad `after`, and a bad
+pub/sub payload is dropped; #23 PR creation reuses an open PR for the branch; #24 worktrees and
+their local branch are removed once a PR is open and on cancel (kept after failure so Retry
+works). Still synchronous: the rollout service's merge-and-deploy path and health checks (both
+have timeouts). Migrations `20261129110000_add_audit_report_error` and
+`20261129120000_add_deployment_rollback_of` applied locally.
+
+**AUDIT #27, #28 (2026-11-29):** `ensureWorktree` now calls `WorkspacesService.ensureClone` (clone only
+if missing) and `createWorktree` does the single fetch of the base branch; the full sync
+(fetch + checkout + reset) is gone from the plan path. The index prompt includes
+`repoOverview()` (directory tree with file counts + root manifests, ~3-14 KB), and indexing
+runs on a `gantry-indexer` OpenCode agent with `steps: 40` (checked: OpenCode stops the tool
+loop at the cap and the model answers). Plan still creates the worktree before approval (it needs
+the code and the clone is shared). Not timed on a real repo. Next: phase 3 (single-human
+approval), see the top of this file.
+
+Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
+`cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.
+
+**Fixes made on 2026-11-26/29 (all on `gantry/ci-integration`):**
+- `opencode run --standalone`: the shared OpenCode background service ignored the run's cwd.
+- `exec()` sets `PWD` to the given cwd. OpenCode reads `$PWD`, so the agent was exploring the
+  worker's own folder instead of the clone.
+- Structured output parser: tries final message, all text, fenced blocks, top-level `{}`
+  objects and JSON the agent wrote to a file; tolerates unescaped backslashes (`\d`).
+- Verify step: `node_modules/.bin` is on PATH, and a Node install command is guessed from the
+  lockfile when the repo has none. The index prompt asks for commands a person types
+  (`npm test`), not script bodies (`jest`).
+- Sign out: clears the cache and loads `/login` (the header used to keep the old user).
+
+**Known issues / not done:**
+- No web UI to create a new project (`POST /repos/new` exists) or to choose a branch on connect.
+  Workaround for a branch: update `repos.default_branch` in the DB and delete the clone.
+- Free OpenCode models are slow and sometimes return prose instead of JSON; indexing takes
+  minutes. Pre-index demo repos and rehearse one full change run before any demo.
+- The `engr-workbench` checkout is 13 migrations behind `gantry-ci-integration`; both share
+  one local DB. Work only in `gantry-ci-integration`.
+- A slow connection to GitHub made clones time out. Pre-clone with
+  `gh repo clone <owner>/<repo> ~/.gantry/repos/<owner>__<repo> -- --depth 1 --single-branch --branch <default> --no-tags`.
+- Waya AI gateway (`waya/platform` in OpenCode): tested 2026-11-29, works (see "Waya AI gateway check" above).
+
+**Demo repos:** `WAYA-MULTI-LINK/QUICKEX-CARD-PORTAL-FRONTEND` (default branch `staging`,
+about 0.4 MB) is the primary; `WAYA-MULTI-LINK/WAYABANK-BVN-VERIFICATION-WEB` is the backup.
 
 **State:** the core workbench is built, committed and pushed. Do **not** spend Claude Pro
 tokens on Gantry runs — the user is reserving that quota for their own work. The runtime

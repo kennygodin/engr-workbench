@@ -22,6 +22,7 @@ import {
 import { shortSha, timeAgo } from "@/lib/format";
 import { useRepos, useImportAll } from "../api";
 import { ConnectRepoDialog } from "../components/connect-repo-dialog";
+import { NewProjectDialog } from "../components/new-project-dialog";
 
 export function ReposPage() {
   const repos = useRepos();
@@ -59,6 +60,9 @@ export function ReposPage() {
               <RiDownloadLine data-icon="inline-start" />
               Import all
             </Button>
+            <NewProjectDialog
+              trigger={<Button variant="outline">New project</Button>}
+            />
             <ConnectRepoDialog trigger={connectButton} />
           </>
         }
@@ -71,7 +75,7 @@ export function ReposPage() {
         <div className="p-6">
           <EmptyState
             icon={<RiGitRepositoryLine />}
-            title="No repositories connected"
+            title="No repositories yet"
             description="Connect one from GitHub. Gantry will clone it and map it into modules."
             action={<ConnectRepoDialog trigger={connectButton} />}
           />
@@ -111,7 +115,7 @@ export function ReposPage() {
                     <TableCell className="text-right tabular-nums">
                       {repo._count?.modules ?? 0}
                     </TableCell>
-                    <TableCell className="text-muted-foreground font-mono text-[11px]">
+                    <TableCell className="text-muted-foreground text-2xs font-mono">
                       {repo.defaultBranch}@{shortSha(repo.lastIndexedSha)}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-right">

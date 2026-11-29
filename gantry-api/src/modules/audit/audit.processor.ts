@@ -22,7 +22,7 @@ export class AuditProcessor extends WorkerHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Audit ${job.data.reportId} failed: ${message}`);
-      // The report stays empty; a later re-run replaces it.
+      await this.audit.markFailed(job.data.reportId, message);
     }
   }
 }

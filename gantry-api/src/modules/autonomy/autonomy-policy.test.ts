@@ -7,6 +7,9 @@ import {
   type AutoFixBudgetInput,
   type FixSignal,
 } from './autonomy-policy';
+import { withFourEyes } from '../identity/four-eyes.test-util';
+
+withFourEyes();
 
 const budget = (
   values: Partial<AutoFixBudgetInput> = {},

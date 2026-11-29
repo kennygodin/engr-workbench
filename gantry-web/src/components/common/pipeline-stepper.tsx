@@ -192,7 +192,7 @@ export function PipelineStepper({ stages }: { stages: Stage[] }) {
                 {stage.label}
               </span>
               {stage.detail && (
-                <span className="text-muted-foreground truncate text-[11px]">
+                <span className="text-muted-foreground text-2xs truncate">
                   {stage.detail}
                 </span>
               )}

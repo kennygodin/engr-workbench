@@ -59,10 +59,34 @@ export class RunStateService {
         entityType: 'run',
         entityId: runId,
         title: 'Run failed',
-        summary: `${run.kind} run ${runId.slice(0, 8)} failed: ${STATUS_LABELS[status]}`,
+        summary: `${run.kind} run ${runId.slice(0, 8)} failed: ${(run.error ?? 'no error recorded').split('\n')[0].slice(0, 200)}`,
         data: { status, runKind: run.kind },
       });
     }
+  }
+
+  /**
+   * Moves a run out of one of `from` into `to` in a single conditional write. Returns false
+   * when another request got there first, so double clicks and two tabs can't both act.
+   */
+  async claim(runId: string, from: RunStatus[], to: RunStatus) {
+    const { count } = await this.prisma.run.updateMany({
+      where: { id: runId, status: { in: from } },
+      data: { status: to },
+    });
+    return count === 1;
+  }
+
+  /** Like setStatus, but a no-op unless the run is still in one of `onlyFrom` (e.g. not cancelled meanwhile). */
+  async setStatusIf(
+    runId: string,
+    onlyFrom: RunStatus[],
+    status: RunStatus,
+    extra: Prisma.RunUpdateInput = {},
+  ) {
+    if (!(await this.claim(runId, onlyFrom, status))) return false;
+    await this.setStatus(runId, status, extra);
+    return true;
   }
 
   async isCancelled(runId: string) {

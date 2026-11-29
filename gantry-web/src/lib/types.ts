@@ -35,6 +35,11 @@ export type Repo = {
   fullName: string;
   url: string;
   defaultBranch: string;
+  workingBranch: string;
+  /** Folder the repo was added from, if any. */
+  sourcePath: string | null;
+  /** No GitHub remote: no pull request, the branch is pushed back to sourcePath. */
+  localOnly: boolean;
   status: RepoStatus;
   error: string | null;
   language: string | null;
@@ -373,6 +378,8 @@ export type TestCase = {
   slug: string;
   name: string;
   description: string;
+  /** "manual" or "index" (read from the repo's test files). */
+  source: string;
   createdAt: string;
   results: TestResult[];
 };
@@ -515,6 +522,8 @@ export type Run = {
   status: RunStatus;
   branch: string | null;
   baseSha: string | null;
+  /** Set when the change targets a branch other than the repo's working branch. */
+  baseBranch: string | null;
   plan: Plan | null;
   planFeedback: string | null;
   planEditedBy: string | null;
@@ -582,6 +591,8 @@ export type AuditReport = {
   id: string;
   repoId: string;
   summary: string | null;
+  /** Set when the audit job failed. */
+  error: string | null;
   createdAt: string;
   items: AuditItem[];
 };

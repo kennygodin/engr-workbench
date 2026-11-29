@@ -62,7 +62,7 @@ export class AutonomyService {
       policy: {
         enabled: this.config.autoFixEnabled && repo.autoFixEnabled,
         repoOptIn: repo.autoFixEnabled,
-        defaultBranch: repo.defaultBranch,
+        defaultBranch: repo.workingBranch,
         pipelineMaxAttempts: this.config.pipelineMaxAttempts,
         maxAttempts: this.config.autoFixMaxAttempts,
         maxTurns: this.config.autoFixMaxTurns,
@@ -142,7 +142,7 @@ export class AutonomyService {
     const snapshot: SignalSnapshot = {
       repo: {
         id: repo.id,
-        defaultBranch: repo.defaultBranch,
+        defaultBranch: repo.workingBranch,
         autoFixEnabled: repo.autoFixEnabled,
         lastHealthAt: repo.lastHealthAt,
         lastHealthStatus: repo.lastHealthStatus,

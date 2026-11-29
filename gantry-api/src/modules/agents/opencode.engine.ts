@@ -4,60 +4,57 @@ import type { ExecResult } from '../../common/utils/exec';
 import { exec } from '../../common/utils/exec';
 import { gantryConfig } from '../../config';
 import {
-  type AgentAdapter,
+  type AgentEngine,
   type AgentRole,
   type AgentRunInput,
-  type AgentRunResult,
+  type EngineResult,
 } from './agent-adapter';
-import { checkerSchema, indexSchema, planSchema, auditSchema } from './schemas';
+import { parseStructured } from './structured-output';
+import { openCodeErrorMessage } from './opencode-errors';
 
 /**
  * Runs a role on the OpenCode CLI: free models, an agent harness (read/edit/
  * grep/bash) and no API key. `--auto` lets it work without a person in the loop.
  */
 @Injectable()
-export class OpenCodeAdapter implements AgentAdapter {
+export class OpenCodeEngine implements AgentEngine {
   readonly id = 'opencode';
-  private readonly logger = new Logger(OpenCodeAdapter.name);
+  private readonly logger = new Logger(OpenCodeEngine.name);
 
   constructor(
     @Inject(gantryConfig.KEY)
     private readonly config: ConfigType<typeof gantryConfig>,
   ) {}
 
-  async run(input: AgentRunInput): Promise<AgentRunResult> {
-    let prompt = input.prompt;
-    let result: AgentRunResult | undefined;
-    let retry: string | undefined;
-    // One retry: append the parse error and ask again for valid JSON.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const run = await this.runOnce(input, prompt);
-      result = run.result;
-      retry = run.retry;
-      if (result.ok || !retry) break;
-      prompt = `${input.prompt}\n\nYour previous response was not valid JSON matching the schema. ${retry}. Return only a JSON object that matches the schema.`;
-    }
-    return result as AgentRunResult;
-  }
-
-  private async runOnce(
+  async runOnce(
     input: AgentRunInput,
-    prompt: string,
-  ): Promise<{ result: AgentRunResult; retry?: string }> {
-    const started = Date.now();
+    followUp?: { sessionId: string; prompt: string },
+  ): Promise<EngineResult> {
+    const prompt = input.prompt;
+    let sessionId: string | undefined;
     let text = '';
+    let lastText = '';
+    // JSON the agent wrote to files: some models "save" the answer instead of replying.
+    const writtenJson: string[] = [];
     let steps = 0;
     let costUsd = 0;
-    const fullPrompt = input.outputSchema
-      ? `${prompt}\n\nRespond with only a JSON object that matches this schema: ${JSON.stringify(input.outputSchema)}`
+    // OpenCode has no system-prompt flag, so the role's instructions lead the task.
+    const task = input.instructions.trim()
+      ? `${input.instructions.trim()}\n\n---\n\n${prompt}`
       : prompt;
+    const fullPrompt = followUp
+      ? followUp.prompt
+      : input.outputSchema
+        ? `${task}\n\nDo not write any files. Your final message must be only a JSON object (no prose, no markdown) that matches this schema: ${JSON.stringify(input.outputSchema)}`
+        : task;
 
     let result: ExecResult;
     try {
       result = await exec(
-        this.config.opencodeBin,
+        this.config.agent.opencode.bin,
         [
           'run',
+          '--standalone',
           '--model',
           this.modelFor(input.role),
           '--agent',
@@ -65,25 +62,40 @@ export class OpenCodeAdapter implements AgentAdapter {
           '--format',
           'json',
           '--auto',
-          fullPrompt,
+          ...(followUp ? ['--session', followUp.sessionId] : []),
         ],
         {
+          // On stdin: one argv entry is capped at 128 KB on Linux, and a diff can pass that.
+          stdin: fullPrompt,
           cwd: input.cwd,
-          timeoutMs: this.config.agentTimeoutMs,
+          timeoutMs: this.config.agent.timeoutMs,
+          env: { OPENCODE_CONFIG_CONTENT: OPENCODE_CONFIG },
           onLine: (line, stream) => {
             if (stream !== 'stdout') return;
             const event = parseEvent(line);
             if (!event) return;
+            sessionId ??=
+              typeof event.sessionID === 'string' ? event.sessionID : undefined;
             if (event.type === 'text') {
               const partText =
                 typeof event.part?.text === 'string' ? event.part.text : '';
               if (partText.trim()) {
-                text += partText;
+                text += `${partText}\n`;
+                lastText = partText;
                 input.onEvent({ type: 'text', message: partText.trim() });
               }
             } else if (event.type === 'tool_use') {
               const tool =
                 typeof event.part?.tool === 'string' ? event.part.tool : '';
+              const toolInput = event.part?.state?.input as
+                { content?: unknown } | undefined;
+              if (
+                tool === 'write' &&
+                typeof toolInput?.content === 'string' &&
+                toolInput.content.trim().startsWith('{')
+              ) {
+                writtenJson.push(toolInput.content);
+              }
               input.onEvent({
                 type: 'tool',
                 message: describeTool(
@@ -116,17 +128,20 @@ export class OpenCodeAdapter implements AgentAdapter {
     }
 
     if (result.code !== 0) {
-      const reason =
-        Date.now() - started >= this.config.agentTimeoutMs - 5000
-          ? `Timed out after ${Math.round(this.config.agentTimeoutMs / 60000)} minutes`
-          : (
-              result.stderr.trim() ||
-              result.stdout.trim() ||
-              `opencode exited with code ${result.code}`
-            )
-              .split('\n')
-              .slice(-5)
-              .join('\n') || `opencode exited with code ${result.code}`;
+      const reason = result.aborted
+        ? 'Cancelled'
+        : result.timedOut
+          ? `Timed out after ${Math.round(this.config.agent.timeoutMs / 60000)} minutes`
+          : (openCodeErrorMessage(result.stdout) ??
+              (
+                result.stderr.trim() ||
+                result.stdout.trim() ||
+                `opencode exited with code ${result.code}`
+              )
+                .split('\n')
+                .slice(-5)
+                .join('\n')) ||
+            `opencode exited with code ${result.code}`;
       this.logger.error(`${input.role} agent failed: ${reason}`);
       return {
         result: {
@@ -141,7 +156,11 @@ export class OpenCodeAdapter implements AgentAdapter {
 
     const summary = text.trim() || 'Agent finished without text';
     if (input.outputSchema) {
-      const structured = parseStructured(input.role, text);
+      const structured = parseStructured(input.role, [
+        lastText,
+        text,
+        ...writtenJson.reverse(),
+      ]);
       if (structured.error) {
         return {
           result: {
@@ -152,6 +171,7 @@ export class OpenCodeAdapter implements AgentAdapter {
             numTurns: steps,
           },
           retry: structured.error,
+          sessionId,
         };
       }
       return {
@@ -170,30 +190,81 @@ export class OpenCodeAdapter implements AgentAdapter {
   private modelFor(role: AgentRole): string {
     switch (role) {
       case 'index':
-        return this.config.agentModelIndex;
+        return this.config.agent.models.index;
       case 'plan':
-        return this.config.agentModelPlan;
+        return this.config.agent.models.plan;
       case 'maker':
-        return this.config.agentModelMaker;
+        return this.config.agent.models.maker;
       case 'checker':
-        return this.config.agentModelChecker;
+        return this.config.agent.models.checker;
       case 'audit':
-        return this.config.agentModelAudit;
+        return this.config.agent.models.audit;
     }
   }
 }
 
-/** OpenCode's built-in agents: the read-only roles map to its read-only agents. */
+/**
+ * Gantry's own OpenCode agents, passed inline so no project file is needed. `--auto`
+ * approves anything not explicitly denied, so the denies are what enforce the roles:
+ * read-only roles cannot edit, write or run commands (the tools are removed), and the
+ * maker may not commit, push or open PRs (Gantry does that after approval).
+ */
+const OPENCODE_CONFIG = JSON.stringify({
+  agent: {
+    'gantry-readonly': {
+      mode: 'primary',
+      description: 'Read-only: explore the code, never change it.',
+      permission: {
+        edit: 'deny',
+        write: 'deny',
+        bash: 'deny',
+        webfetch: 'deny',
+        task: 'deny',
+      },
+    },
+    // Indexing is a survey, not a deep read: cap the turns so a free model can't wander.
+    'gantry-indexer': {
+      mode: 'primary',
+      description: 'Read-only and turn-capped, for mapping a repository.',
+      steps: 40,
+      permission: {
+        edit: 'deny',
+        write: 'deny',
+        bash: 'deny',
+        webfetch: 'deny',
+        task: 'deny',
+      },
+    },
+    'gantry-maker': {
+      mode: 'primary',
+      description: 'Edits files in the worktree; Gantry owns git and PRs.',
+      permission: {
+        webfetch: 'deny',
+        bash: {
+          '*': 'allow',
+          'git commit*': 'deny',
+          'git push*': 'deny',
+          'git checkout*': 'deny',
+          'git switch*': 'deny',
+          'git reset*': 'deny',
+          'gh *': 'deny',
+        },
+      },
+    },
+  },
+});
+
 const OPENCODE_AGENTS: Record<AgentRole, string> = {
-  index: 'plan',
-  plan: 'plan',
-  maker: 'build',
-  checker: 'plan',
-  audit: 'plan',
+  index: 'gantry-indexer',
+  plan: 'gantry-readonly',
+  maker: 'gantry-maker',
+  checker: 'gantry-readonly',
+  audit: 'gantry-readonly',
 };
 
 type OpenCodeEvent = {
   type?: string;
+  sessionID?: string;
   part?: {
     text?: string;
     tool?: string;
@@ -211,54 +282,6 @@ function parseEvent(line: string): OpenCodeEvent | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Zod schema for a role, for structured output. Roles without one return raw JSON. */
-function roleSchema(role: AgentRole) {
-  switch (role) {
-    case 'index':
-      return indexSchema;
-    case 'plan':
-      return planSchema;
-    case 'checker':
-      return checkerSchema;
-    case 'audit':
-      return auditSchema;
-    default:
-      return undefined;
-  }
-}
-
-/** Parse the final text: strip ```json fences, parse, validate with the role's schema. */
-function parseStructured(
-  role: AgentRole,
-  text: string,
-): { value?: unknown; error?: string } {
-  const schema = roleSchema(role);
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const open = text.match(/^```[a-z]*\s*/);
-  const json = (
-    fenced ? fenced[1] : open ? text.slice(open[0].length) : text
-  ).trim();
-  if (!json) return { error: 'no_structured_output' };
-  let value: unknown;
-  try {
-    value = JSON.parse(json);
-  } catch (error) {
-    return {
-      error: `not_valid_json: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  if (schema) {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) {
-      return {
-        error: `schema_mismatch: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`,
-      };
-    }
-    return { value: parsed.data };
-  }
-  return { value };
 }
 
 /** One readable line per tool call for the live log. */

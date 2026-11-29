@@ -145,11 +145,19 @@ export function AuditPage() {
         ) : (
           <EmptyState
             icon={<RiStackLine />}
-            title={report ? "Audit running" : "No audit yet"}
+            title={
+              report?.error
+                ? "Audit failed"
+                : report
+                  ? "Audit running"
+                  : "No audit yet"
+            }
             description={
-              report
-                ? "The scorecard is being generated. This page refreshes automatically."
-                : "Run an audit to score the repo's readiness."
+              report?.error
+                ? report.error
+                : report
+                  ? "The scorecard is being generated. This page refreshes automatically."
+                  : "Run an audit to score the repo's readiness."
             }
           />
         )}
@@ -169,7 +177,7 @@ function AuditRow({ item, repoId }: { item: AuditItem; repoId: string }) {
       <TableCell>
         <span className="font-medium">{item.title}</span>
         {item.evidence ? (
-          <span className="text-muted-foreground block max-w-[320px] truncate text-[11px]">
+          <span className="text-muted-foreground text-2xs block max-w-[320px] truncate">
             {item.evidence}
           </span>
         ) : null}

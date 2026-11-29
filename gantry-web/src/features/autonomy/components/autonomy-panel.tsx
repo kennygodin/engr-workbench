@@ -5,6 +5,7 @@ import {
   RiRefreshLine,
   RiSparklingLine,
 } from "@remixicon/react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
@@ -110,14 +111,13 @@ export function AutonomyPanel({ repo }: { repo: Repo }) {
               Refresh signals
             </Button>
             <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={policy.repoOptIn}
-                onChange={(event) =>
-                  configure.mutate(event.target.checked, {
+                onCheckedChange={(checked) =>
+                  configure.mutate(checked, {
                     onSuccess: () =>
                       toast.success(
-                        `Autonomous fixes ${event.target.checked ? "enabled" : "disabled"}`,
+                        `Autonomous fixes ${checked ? "enabled" : "disabled"}`,
                       ),
                     onError: (error) => toast.error(error.message),
                   })
@@ -164,7 +164,7 @@ export function AutonomyPanel({ repo }: { repo: Repo }) {
                     <TableCell className="max-w-md">
                       <div className="flex flex-col gap-0.5">
                         <span className="font-medium">{item.title}</span>
-                        <span className="text-muted-foreground line-clamp-2 text-[11px]">
+                        <span className="text-muted-foreground text-2xs line-clamp-2">
                           {item.detail}
                         </span>
                       </div>
@@ -307,7 +307,7 @@ export function AutonomyPanel({ repo }: { repo: Repo }) {
                           <span>{fix.recommendation?.title ?? "Fix"}</span>
                         )}
                         {fix.error && (
-                          <span className="text-destructive max-w-md truncate text-[11px]">
+                          <span className="text-destructive text-2xs max-w-md truncate">
                             {fix.error}
                           </span>
                         )}

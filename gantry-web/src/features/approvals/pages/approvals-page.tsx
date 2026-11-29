@@ -39,7 +39,7 @@ export function ApprovalsPage() {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <RunStatusBadge status={run.status} />
-                  <span className="text-muted-foreground text-[11px]">
+                  <span className="text-muted-foreground text-2xs">
                     {run.repo?.fullName}{" "}
                     {run.module ? `› ${run.module.name}` : ""} ·{" "}
                     {timeAgo(run.updatedAt)} · {usd(run.costUsd)}

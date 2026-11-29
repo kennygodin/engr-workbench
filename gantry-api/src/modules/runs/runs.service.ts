@@ -25,6 +25,7 @@ import {
 import { RunStateService } from '../events';
 import { evaluateApproval } from '../identity';
 import { IdentityService } from '../identity';
+import { WorkspacesService } from '../workspaces';
 import { buildFunctionUpdatePrompt } from './function-update.prompt';
 import type {
   ApproveDto,
@@ -33,10 +34,39 @@ import type {
   EditPlanDto,
   FunctionUpdateDto,
 } from './runs.dto';
+import { resumesAtPr } from './resume-policy';
+
+/** Everything a person may still cancel: anything not finished with a PR or already done. */
+const ACTIVE_OR_WAITING: RunStatus[] = [
+  'queued',
+  'indexing',
+  'generating',
+  'planning',
+  'awaiting_plan_approval',
+  'making',
+  'checking',
+  'verifying',
+  'awaiting_change_approval',
+  'opening_pr',
+  'failed',
+];
+
+/** Statuses where a worker job is running and will clean up on cancel. */
+const ACTIVE_JOB: RunStatus[] = [
+  'queued',
+  'planning',
+  'making',
+  'checking',
+  'verifying',
+  'opening_pr',
+  'generating',
+  'indexing',
+];
 
 const ACTIVE: RunStatus[] = [
   'queued',
   'indexing',
+  'generating',
   'planning',
   'making',
   'checking',
@@ -51,6 +81,7 @@ export class RunsService {
     private readonly state: RunStateService,
     private readonly activity: ActivityService,
     private readonly identity: IdentityService,
+    private readonly workspaces: WorkspacesService,
     @InjectQueue(QUEUES.PIPELINE) private readonly pipeline: Queue<RunJob>,
   ) {}
 
@@ -94,6 +125,10 @@ export class RunsService {
         kind: 'change',
         prompt: dto.prompt,
         requestedBy: dto.requestedBy?.trim() || 'user',
+        baseBranch:
+          dto.baseBranch && dto.baseBranch !== repo.workingBranch
+            ? dto.baseBranch
+            : null,
       },
     });
     await this.enqueue(run.id, PIPELINE_JOBS.PLAN);
@@ -168,13 +203,27 @@ export class RunsService {
     return this.get(id);
   }
 
-  /** Human edits to the review diff are stamped and never touch the worktree. */
+  /** Human edits to the review diff are stamped and checked against the base; they reach the branch when the PR opens. */
   async editDiff(id: string, dto: EditDiffDto) {
     const run = await this.expectStatus(id, 'awaiting_change_approval');
     if (!canEditDiff(run.status))
       throw new ConflictException('The diff is no longer editable');
     const validation = validateDiffPatch(dto.diff);
     if (!validation.ok) throw new BadRequestException(validation.reason);
+    // It must apply to the base commit, or it can't be what gets pushed.
+    if (run.worktreePath && run.baseSha) {
+      try {
+        await this.workspaces.checkPatch(
+          run.worktreePath,
+          run.baseSha,
+          dto.diff,
+        );
+      } catch (error) {
+        throw new BadRequestException(
+          `The edited diff does not apply: ${error instanceof Error ? error.message.split('\n').slice(-2).join(' ') : String(error)}`,
+        );
+      }
+    }
     const actor = dto.actor?.trim() || 'user';
     await this.prisma.run.update({
       where: { id },
@@ -200,6 +249,7 @@ export class RunsService {
   async approvePlan(id: string, dto: ApproveDto) {
     const run = await this.expectStatus(id, 'awaiting_plan_approval');
     const approver = await this.authorize(id, run.repoId, run.requestedBy, dto);
+    await this.claimOrConflict(id, 'awaiting_plan_approval');
     await this.activity.log({
       repoId: run.repoId,
       actor: approver.name,
@@ -221,6 +271,7 @@ export class RunsService {
   /** Sends the plan back to the planner with the person's feedback. */
   async revisePlan(id: string, feedback: string) {
     await this.expectStatus(id, 'awaiting_plan_approval');
+    await this.claimOrConflict(id, 'awaiting_plan_approval');
     await this.state.setStatus(id, 'queued', { planFeedback: feedback });
     await this.enqueue(id, PIPELINE_JOBS.PLAN);
     return this.get(id);
@@ -246,10 +297,11 @@ export class RunsService {
         checkerApproved: autoFix.checkerApproved,
         verifyPassed: run.verifyPassed,
         branch: run.branch ?? '',
-        defaultBranch: run.repo.defaultBranch,
+        defaultBranch: run.baseBranch ?? run.repo.workingBranch,
       });
       if (!decision.allowed) throw new ForbiddenException(decision.reason);
     }
+    await this.claimOrConflict(id, 'awaiting_change_approval');
     await this.activity.log({
       repoId: run.repoId,
       actor: approver.name,
@@ -279,7 +331,19 @@ export class RunsService {
     if (['pr_opened', 'completed', 'cancelled'].includes(run.status)) {
       throw new ConflictException(`Run is already ${run.status}`);
     }
+    const cancelled = await this.state.claim(
+      id,
+      ACTIVE_OR_WAITING,
+      'cancelled',
+    );
+    if (!cancelled) throw new ConflictException('Run already finished');
     await this.state.setStatus(id, 'cancelled');
+    // A job in flight cleans up itself once it stops; a run waiting for approval has no job.
+    if (run.worktreePath && !ACTIVE_JOB.includes(run.status)) {
+      await this.workspaces
+        .removeWorktree(run.repo.fullName, id)
+        .catch(() => undefined);
+    }
     return this.get(id);
   }
 
@@ -288,7 +352,20 @@ export class RunsService {
     const run = await this.expectStatus(id, 'failed');
     if (run.kind !== 'change')
       throw new ConflictException('Only change runs can be retried here');
-    await this.state.setStatus(id, 'queued', { error: null, attempt: 0 });
+    await this.claimOrConflict(id, 'failed');
+    // The change was approved and its branch is still there: only the PR step failed (GitHub
+    // down, a timeout), so resume there instead of paying for the maker and checker again.
+    if (resumesAtPr(run)) {
+      await this.state.setStatus(id, 'queued', { error: null });
+      await this.enqueue(id, PIPELINE_JOBS.OPEN_PR);
+      return this.get(id);
+    }
+    await this.state.setStatus(id, 'queued', {
+      error: null,
+      attempt: 0,
+      // A new attempt needs a new approval of its result.
+      changeApprovedAt: null,
+    });
     await this.enqueue(
       id,
       run.plan ? PIPELINE_JOBS.EXECUTE : PIPELINE_JOBS.PLAN,
@@ -337,6 +414,12 @@ export class RunsService {
       throw new ConflictException(`Run is ${run.status}, expected ${status}`);
     }
     return run;
+  }
+
+  /** Takes the run out of `status` atomically; the loser of a double click gets a conflict. */
+  private async claimOrConflict(id: string, status: RunStatus) {
+    if (!(await this.state.claim(id, [status], 'queued')))
+      throw new ConflictException(`Run is no longer ${status}`);
   }
 
   private enqueue(runId: string, job: string) {

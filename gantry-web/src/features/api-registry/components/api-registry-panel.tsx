@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import {
   RiAddLine,
   RiCheckLine,
@@ -48,7 +50,6 @@ import {
   type ProviderInput,
 } from "../api";
 
-const selectClass = "border-border bg-background h-8 border px-2 text-xs";
 const inputClass = "h-8 text-xs";
 const authOptions = ["none", "api_key", "oauth2", "bearer", "basic", "mtls"];
 
@@ -230,20 +231,12 @@ export function ApiRegistryPanel({ repo }: { repo: Repo }) {
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="provider-auth">Auth</Label>
-                <select
+                <OptionSelect
                   id="provider-auth"
-                  className={selectClass}
-                  value={draft.auth}
-                  onChange={(event) =>
-                    setDraft({ ...draft, auth: event.target.value })
-                  }
-                >
-                  {authOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                  value={draft.auth ?? ""}
+                  options={plainOptions(authOptions)}
+                  onChange={(auth) => setDraft({ ...draft, auth })}
+                />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="provider-owner">Owner</Label>
@@ -412,21 +405,21 @@ export function ApiRegistryPanel({ repo }: { repo: Repo }) {
             >
               Show
             </label>
-            <select
+            <OptionSelect
               id="kind-filter"
-              className={selectClass}
               value={kindFilter}
-              onChange={(event) => setKindFilter(event.target.value)}
-            >
-              <option value="all">All</option>
-              <option value="internal">Internal</option>
-              <option value="third_party">Third-party</option>
-            </select>
+              options={[
+                { value: "all", label: "All" },
+                { value: "internal", label: "Internal" },
+                { value: "third_party", label: "Third-party" },
+              ]}
+              onChange={setKindFilter}
+            />
           </div>
           {visibleEndpoints.length === 0 ? (
             <EmptyState
               icon={<RiRobotLine />}
-              title="No endpoints"
+              title="No endpoints yet"
               description="Re-index a repo to populate its endpoints."
             />
           ) : (
@@ -473,7 +466,7 @@ function SuggestionRow({
 }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-xs">
-      <input type="checkbox" checked={checked} onChange={onToggle} />
+      <Checkbox checked={checked} onCheckedChange={onToggle} />
       <span className="font-mono">
         {suggestion.method} {suggestion.path}
       </span>
@@ -522,28 +515,24 @@ function EndpointRow({
         )}
       </TableCell>
       <TableCell>
-        <select
-          className={selectClass}
+        <OptionSelect
           value={kind}
-          onChange={(event) => setKind(event.target.value)}
-        >
-          <option value="internal">internal</option>
-          <option value="third_party">third_party</option>
-        </select>
+          options={plainOptions(["internal", "third_party"])}
+          onChange={setKind}
+        />
       </TableCell>
       <TableCell>
-        <select
-          className={selectClass}
+        <OptionSelect
           value={providerId}
-          onChange={(event) => setProviderId(event.target.value)}
-        >
-          <option value="">—</option>
-          {providers.map((provider) => (
-            <option key={provider.id} value={provider.id}>
-              {provider.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "—" },
+            ...providers.map((provider) => ({
+              value: provider.id,
+              label: provider.name,
+            })),
+          ]}
+          onChange={setProviderId}
+        />
       </TableCell>
       <TableCell>
         <Input

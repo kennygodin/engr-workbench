@@ -145,7 +145,7 @@ function PlanForm({
         {steps.map((step, index) => (
           <div key={index} className="flex flex-col gap-2 border p-3">
             <div className="flex items-center gap-2">
-              <span className="bg-muted flex size-5 shrink-0 items-center justify-center text-[11px] font-semibold tabular-nums">
+              <span className="bg-muted text-2xs flex size-5 shrink-0 items-center justify-center font-semibold tabular-nums">
                 {index + 1}
               </span>
               <Input
@@ -179,7 +179,7 @@ function PlanForm({
             />
             <Input
               aria-label={`Step ${index + 1} files`}
-              className="h-7 font-mono text-[11px]"
+              className="text-2xs h-7 font-mono"
               value={step.files}
               placeholder="Files, comma separated"
               onChange={(event) =>

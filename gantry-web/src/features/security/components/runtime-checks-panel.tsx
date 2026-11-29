@@ -81,7 +81,7 @@ export function RuntimeChecksPanel({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="text-muted-foreground text-2xs flex flex-wrap items-center gap-2">
           <span>
             Target:{" "}
             <code className="font-mono">{target ?? "Not configured"}</code>
@@ -185,17 +185,17 @@ function RuntimeFindingRow({
           </Badge>
         )}
         {finding.description && (
-          <span className="text-muted-foreground block text-[11px]">
+          <span className="text-muted-foreground text-2xs block">
             {finding.description}
           </span>
         )}
         {finding.evidence && (
-          <code className="text-muted-foreground mt-1 block max-w-[420px] font-mono text-[10px] break-all">
+          <code className="text-muted-foreground text-3xs mt-1 block max-w-[420px] font-mono break-all">
             {finding.evidence}
           </code>
         )}
         {finding.recommendation && (
-          <span className="text-muted-foreground mt-1 block text-[11px]">
+          <span className="text-muted-foreground text-2xs mt-1 block">
             → {finding.recommendation}
           </span>
         )}

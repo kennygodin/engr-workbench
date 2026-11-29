@@ -44,12 +44,12 @@ export function ActivityList({ repoId }: { repoId: string }) {
         <TableBody>
           {entries.map((entry) => (
             <TableRow key={entry.id}>
-              <TableCell className="text-muted-foreground text-[11px] whitespace-nowrap">
+              <TableCell className="text-muted-foreground text-2xs whitespace-nowrap">
                 {timeAgo(entry.createdAt)}
               </TableCell>
-              <TableCell className="text-[11px]">{entry.actor}</TableCell>
+              <TableCell className="text-2xs">{entry.actor}</TableCell>
               <TableCell>
-                <Badge variant="outline" className="font-mono text-[10px]">
+                <Badge variant="outline" className="text-3xs font-mono">
                   {entry.action}
                 </Badge>
               </TableCell>

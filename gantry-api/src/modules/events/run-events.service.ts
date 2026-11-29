@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -19,7 +19,20 @@ export class RunEventsService {
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
+  private readonly logger = new Logger(RunEventsService.name);
+
+  /** Never throws: callers fire this and forget, and a log line must not crash the worker. */
   async emit(runId: string, input: RunEventInput): Promise<void> {
+    try {
+      await this.write(runId, input);
+    } catch (error) {
+      this.logger.warn(
+        `Could not record event for run ${runId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async write(runId: string, input: RunEventInput): Promise<void> {
     const row = await this.prisma.runEvent.create({
       data: {
         runId,

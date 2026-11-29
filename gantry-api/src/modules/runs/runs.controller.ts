@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   Sse,
+  Headers,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { interval, map, merge, type Observable } from 'rxjs';
@@ -59,7 +60,7 @@ export class RunsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('after') after?: string,
   ) {
-    return this.events.list(id, after || undefined);
+    return this.events.list(id, /^\d+$/.test(after ?? '') ? after : undefined);
   }
 
   /** Live log: stored events first, then new ones as they happen. Resume with ?after=<last id>. */
@@ -67,8 +68,13 @@ export class RunsController {
   live(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('after') after?: string,
+    @Headers('last-event-id') lastEventId?: string,
   ): Observable<MessageEvent> {
-    const events = this.stream.stream(id, after || undefined).pipe(
+    // A reconnecting EventSource sends Last-Event-ID; honour it so only new events replay.
+    const resume = [after, lastEventId].find((value) =>
+      /^\d+$/.test(value ?? ''),
+    );
+    const events = this.stream.stream(id, resume).pipe(
       map((event): MessageEvent => ({
         id: event.id,
         type: 'run-event',

@@ -11,6 +11,8 @@ export type SessionUser = {
 
 export type AuthConfig = {
   demoMode: boolean;
+  /** Optional: approvers must differ from the requester and hold the right role. */
+  requireFourEyes: boolean;
 };
 
 export type UserRow = {
@@ -59,9 +61,11 @@ export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<{ ok: true }>("/auth/logout"),
-    onSuccess: () => {
-      queryClient.setQueryData(sessionKey, null);
+    // clear() drops the cache without telling mounted components, so the header kept
+    // the old user. A full load of /login starts clean for the next person.
+    onSettled: () => {
       queryClient.clear();
+      window.location.assign("/login");
     },
   });
 }

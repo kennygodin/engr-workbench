@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { evaluateApproval, normalizeRole } from './approval-policy';
+import { withFourEyes } from './four-eyes.test-util';
+
+withFourEyes();
 
 describe('four-eyes approval policy', () => {
   it('lets a checker approve somebody else without an override', () => {
@@ -73,5 +76,28 @@ describe('four-eyes approval policy', () => {
     expect(normalizeRole('reviewer')).toBe('checker');
     expect(normalizeRole('ADMIN')).toBe('admin');
     expect(normalizeRole(null)).toBe('maker');
+  });
+});
+
+describe('single-human approval (default)', () => {
+  it('lets the requester approve their own work, whatever their role', () => {
+    expect(
+      evaluateApproval({
+        requester: 'ada',
+        approver: 'ada',
+        approverRole: 'maker',
+        requireFourEyes: false,
+      }),
+    ).toEqual({ allowed: true, overrideApplied: false });
+  });
+
+  it('still needs a named, signed-in approver', () => {
+    expect(
+      evaluateApproval({
+        requester: 'ada',
+        approver: '',
+        requireFourEyes: false,
+      }).allowed,
+    ).toBe(false);
   });
 });

@@ -63,7 +63,10 @@ export class AuthController {
   /** Public so the login page can show (or hide) the audited demo override. */
   @Get('config')
   configPublic() {
-    return { demoMode: this.auth.demoMode };
+    return {
+      demoMode: this.auth.demoMode,
+      requireFourEyes: this.auth.requireFourEyes,
+    };
   }
 
   @Get('users')

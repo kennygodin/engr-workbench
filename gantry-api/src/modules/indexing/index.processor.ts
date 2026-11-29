@@ -1,9 +1,13 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
+import { abortContext } from '../../common/utils/exec';
 import { slugify } from '../../common/utils/slug';
 import type { Prisma } from '../../generated/prisma/client';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  PrismaService,
+  TX_OPTIONS,
+} from '../../infrastructure/prisma/prisma.service';
 import {
   QUEUES,
   type RunJob,
@@ -20,6 +24,8 @@ import { syncIndexedEndpoints } from '../api-registry/endpoint-sync';
 import { replaceIndexedCatalogItems } from '../catalog/catalog-items';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
+import { repoOverview } from './repo-overview';
+import { readTestCases, syncIndexedTestCases } from './test-cases';
 import {
   INDEX_INSTRUCTIONS,
   REBUILD_INSTRUCTIONS,
@@ -28,7 +34,7 @@ import {
 } from '../pipeline/prompts';
 
 /** Clones a repo and maps it into modules, features and endpoints. */
-@Processor(QUEUES.INDEX, { concurrency: 1 })
+@Processor(QUEUES.INDEX, { concurrency: 1, maxStalledCount: 0 })
 export class IndexProcessor extends WorkerHost {
   private readonly logger = new Logger(IndexProcessor.name);
 
@@ -43,8 +49,49 @@ export class IndexProcessor extends WorkerHost {
     super();
   }
 
+  /** A stalled job (worker restarted mid-index) must not leave the repo "indexing" forever. */
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job<RunJob> | undefined, error: Error) {
+    const runId = job?.data?.runId;
+    if (!runId) return;
+    const message = `Interrupted: ${error.message}. Re-index the repo.`;
+    const failed = await this.state.setStatusIf(
+      runId,
+      ['queued', 'indexing'],
+      'failed',
+      { error: message },
+    );
+    if (!failed) return;
+    const run = await this.prisma.run.findUnique({ where: { id: runId } });
+    if (run?.kind === 'index')
+      await this.prisma.repo.update({
+        where: { id: run.repoId },
+        data: { status: 'failed', error: message },
+      });
+  }
+
+  /**
+   * A cancel is a database write from another process: watch for it and kill the clone or
+   * agent this job is running, instead of letting a slow clone run to the end.
+   */
   async process(job: Job<RunJob>) {
     const { runId } = job.data;
+    if (await this.state.isCancelled(runId)) return;
+    const abort = new AbortController();
+    const watcher = setInterval(() => {
+      void this.state
+        .isCancelled(runId)
+        .then((cancelled) => cancelled && abort.abort())
+        .catch(() => undefined);
+    }, 2000);
+    try {
+      await abortContext.run(abort.signal, () => this.processRun(runId));
+    } finally {
+      clearInterval(watcher);
+    }
+  }
+
+  private async processRun(runId: string) {
     const run = await this.prisma.run.findUniqueOrThrow({
       where: { id: runId },
       include: { repo: true },
@@ -56,13 +103,14 @@ export class IndexProcessor extends WorkerHost {
     // P6: a rebuild run touches one module (or one feature) only.
     if (run.kind === 'rebuild') return this.processRebuild(run, repo, log);
 
+    let step: { id: string } | undefined;
     try {
       await this.state.setStatus(runId, 'indexing');
       await this.prisma.repo.update({
         where: { id: repo.id },
         data: { status: 'cloning' },
       });
-      log(`Syncing ${repo.fullName} (${repo.defaultBranch})`);
+      log(`Syncing ${repo.fullName} (${repo.workingBranch})`);
       const clone = await this.workspaces.syncClone(repo, log);
       log(`At commit ${clone.sha.slice(0, 7)}`);
 
@@ -70,23 +118,24 @@ export class IndexProcessor extends WorkerHost {
         where: { id: repo.id },
         data: { status: 'indexing', localPath: clone.path },
       });
-      const step = await this.state.startStep(runId, 'index');
+      step = await this.state.startStep(runId, 'index');
+      const stepId = step.id;
       const result = await this.agent.run({
         role: 'index',
         cwd: clone.path,
-        prompt: indexPrompt(repo.fullName),
+        prompt: indexPrompt(repo.fullName, await repoOverview(clone.path)),
         instructions: INDEX_INSTRUCTIONS,
         outputSchema: toOutputSchema(indexSchema),
         effort: 'medium',
         onEvent: (event) =>
-          void this.events.emit(runId, { ...event, stepId: step.id }),
+          void this.events.emit(runId, { ...event, stepId: stepId }),
       });
       const parsed = result.ok
         ? indexSchema.safeParse(result.structured)
         : undefined;
       if (!parsed?.success) {
         const reason = result.error ?? 'Index output did not match the schema';
-        await this.state.finishStep(runId, step.id, {
+        await this.state.finishStep(runId, stepId, {
           ok: false,
           summary: reason,
           costUsd: result.costUsd,
@@ -95,15 +144,25 @@ export class IndexProcessor extends WorkerHost {
       }
 
       await this.saveIndex(repo.id, parsed.data, clone.sha);
-      await this.state.finishStep(runId, step.id, {
+      await this.scanTests(repo.id, clone.path);
+      await this.state.finishStep(runId, stepId, {
         ok: true,
         summary: `Found ${parsed.data.modules.length} modules (${parsed.data.language})`,
         costUsd: result.costUsd,
       });
       await this.state.setStatus(runId, 'completed');
     } catch (error) {
+      if (await this.state.isCancelled(runId)) {
+        await this.afterCancel(runId, repo.id, step?.id);
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Index ${runId} failed: ${message}`);
+      // A step left "running" (e.g. saving the index threw after the agent finished) would stay so forever.
+      if (step)
+        await this.state
+          .finishStep(runId, step.id, { ok: false, summary: message })
+          .catch(() => undefined);
       await this.prisma.repo.update({
         where: { id: repo.id },
         data: { status: 'failed', error: message },
@@ -113,26 +172,69 @@ export class IndexProcessor extends WorkerHost {
     }
   }
 
+  /** Reads each module's test files from the clone and records their cases (no model). */
+  private async scanTests(repoId: string, root: string) {
+    try {
+      const modules = await this.prisma.module.findMany({
+        where: { repoId, isDeleted: false },
+        select: { id: true, testFiles: true },
+      });
+      for (const module of modules) {
+        const cases = await readTestCases(root, module.testFiles);
+        await this.prisma.$transaction(
+          (tx) => syncIndexedTestCases(tx, module.id, cases),
+          TX_OPTIONS,
+        );
+      }
+    } catch (error) {
+      // The catalog is already saved; a scan problem must not fail the index.
+      this.logger.warn(
+        `Test scan failed for ${repoId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /** A cancelled index: put the repo back to what it was, and close the step it was in. */
+  private async afterCancel(runId: string, repoId: string, stepId?: string) {
+    if (stepId)
+      await this.state
+        .finishStep(runId, stepId, { ok: false, summary: 'Cancelled' })
+        .catch(() => undefined);
+    const repo = await this.prisma.repo.findUnique({ where: { id: repoId } });
+    // Never indexed: nothing to show, so a retry is needed. Indexed before: still usable.
+    await this.prisma.repo.update({
+      where: { id: repoId },
+      data: repo?.lastIndexedAt
+        ? { status: 'ready' }
+        : { status: 'failed', error: 'Cancelled. Re-index to try again.' },
+    });
+    await this.events.emit(runId, {
+      type: 'log',
+      message: 'Indexing cancelled',
+    });
+  }
+
   /** Rebuild one module/feature from the code without touching other catalog entries. */
   private async processRebuild(
     run: { id: string; scope: Prisma.JsonValue },
-    repo: { fullName: string; defaultBranch: string },
+    repo: { fullName: string; workingBranch: string },
     log: (message: string) => void,
   ) {
     const scope = parseScope(run.scope);
-    const module = await this.prisma.module.findUnique({
-      where: { id: scope.moduleId },
-      include: { repo: true },
-    });
-    if (!module) throw new Error('Rebuild target module no longer exists');
-    const feature = scope.featureId
-      ? await this.prisma.feature.findUnique({
-          where: { id: scope.featureId },
-        })
-      : null;
-    const step = await this.state.startStep(run.id, 'index');
-
+    let stepId: string | undefined;
     try {
+      const module = await this.prisma.module.findUnique({
+        where: { id: scope.moduleId },
+        include: { repo: true },
+      });
+      if (!module) throw new Error('Rebuild target module no longer exists');
+      const feature = scope.featureId
+        ? await this.prisma.feature.findUnique({
+            where: { id: scope.featureId },
+          })
+        : null;
+      const step = await this.state.startStep(run.id, 'index');
+      stepId = step.id;
       await this.state.setStatus(run.id, 'indexing');
       log(`Rebuilding ${module.name}${feature ? ` / ${feature.name}` : ''}`);
       const clone = await this.workspaces.syncClone(repo, log);
@@ -165,6 +267,7 @@ export class IndexProcessor extends WorkerHost {
       if (!output) throw new Error('Rebuild returned no module');
 
       await this.applyRebuild(module.id, output, feature?.name);
+      await this.scanTests(module.repoId, clone.path);
       const summary = feature
         ? `Rebuilt feature "${feature.name}" in ${module.name}`
         : `Rebuilt module "${module.name}"`;
@@ -185,6 +288,10 @@ export class IndexProcessor extends WorkerHost {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Rebuild ${run.id} failed: ${message}`);
+      if (stepId)
+        await this.state
+          .finishStep(run.id, stepId, { ok: false, summary: message })
+          .catch(() => undefined);
       await this.events.emit(run.id, { type: 'error', message });
       await this.state.setStatus(run.id, 'failed', { error: message });
     }
@@ -252,7 +359,7 @@ export class IndexProcessor extends WorkerHost {
         data.paths = output.paths;
         data.health = output.health;
         data.healthNote = output.healthNote;
-        data.userStories = output.userStories ?? [];
+        data.userStories = storiesOf(output);
         data.acceptanceCriteria = output.acceptanceCriteria ?? [];
         data.testFiles = output.testFiles;
         data.features = output.features as Prisma.InputJsonValue;
@@ -293,7 +400,7 @@ export class IndexProcessor extends WorkerHost {
         const mirror = await replaceIndexedCatalogItems(
           tx,
           moduleId,
-          output.userStories ?? [],
+          storiesOf(output),
           output.acceptanceCriteria ?? [],
         );
         saved.userStories = mirror.userStories;
@@ -315,7 +422,7 @@ export class IndexProcessor extends WorkerHost {
           testFiles: saved.testFiles,
         },
       });
-    });
+    }, TX_OPTIONS);
   }
 
   /**
@@ -342,7 +449,7 @@ export class IndexProcessor extends WorkerHost {
       features: module.features,
       endpoints: module.endpoints,
       testFiles: module.testFiles,
-      userStories: module.userStories ?? [],
+      userStories: storiesOf(module),
       acceptanceCriteria: module.acceptanceCriteria ?? [],
       screens: module.screens ?? [],
     }));
@@ -376,7 +483,7 @@ export class IndexProcessor extends WorkerHost {
             paths: module.paths,
             health: module.health,
             healthNote: module.healthNote,
-            userStories: module.userStories ?? [],
+            userStories: storiesOf(module),
             acceptanceCriteria: module.acceptanceCriteria ?? [],
             features: module.features,
             endpoints: module.endpoints,
@@ -386,7 +493,7 @@ export class IndexProcessor extends WorkerHost {
         const mirror = await replaceIndexedCatalogItems(
           tx,
           saved.id,
-          module.userStories,
+          storiesOf(module),
           module.acceptanceCriteria,
         );
         saved.userStories = mirror.userStories;
@@ -448,7 +555,7 @@ export class IndexProcessor extends WorkerHost {
           data: { isDeleted: true },
         });
       }
-    });
+    }, TX_OPTIONS);
   }
 }
 
@@ -468,6 +575,20 @@ function parseScope(scope: Prisma.JsonValue) {
 }
 
 /** First slug for a module name that isn't taken, adding "-x" on collision. */
+/**
+ * The module's own user stories, or when the model gave none, the stories of its features
+ * (each feature already lists them), so the Stories tab isn't empty after an index.
+ */
+function storiesOf(module: {
+  userStories?: string[];
+  features: { userStories: string[] }[];
+}) {
+  if (module.userStories?.length) return module.userStories;
+  return [
+    ...new Set(module.features.flatMap((feature) => feature.userStories)),
+  ];
+}
+
 function uniqueSlug(seen: Set<string>, name: string) {
   let slug = slugify(name) || 'module';
   while (seen.has(slug)) slug = `${slug}-x`;

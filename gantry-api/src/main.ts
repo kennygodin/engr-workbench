@@ -5,7 +5,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import { appConfig } from './config';
+import { appConfig, gantryConfig } from './config';
+import { configureApprovals } from './modules/identity/approval-policy';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -14,6 +15,9 @@ async function bootstrap() {
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
 
+  configureApprovals(
+    app.get<ConfigType<typeof gantryConfig>>(gantryConfig.KEY),
+  );
   const config = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);
   if (config.swaggerEnabled) {
     const document = SwaggerModule.createDocument(

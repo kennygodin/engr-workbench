@@ -1,3 +1,9 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import {
+  QUEUES,
+  type DeployJob,
+} from '../../infrastructure/queue/queue.constants';
 import {
   BadRequestException,
   ConflictException,
@@ -5,7 +11,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { exec, tail, execOrThrow } from '../../common/utils/exec';
+import { exec, execOrThrow } from '../../common/utils/exec';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ActivityService } from '../activity';
 import { AlertsService } from '../alerts';
@@ -14,11 +20,18 @@ import { GithubService } from '../github';
 import { evaluateApproval, IdentityService } from '../identity';
 import { IndexingService } from '../indexing';
 import { probeHealth, RolloutService } from '../rollout';
+import { getTemplate, type ScaffoldTemplate } from '../scaffold';
 import { SecurityService } from '../security';
 import { WorkspacesService } from '../workspaces';
-import type { CreateProjectDto, DeployDto, UpdateRepoDto } from './repos.dto';
-
-const DEPLOY_TIMEOUT_MS = 10 * 60 * 1000;
+import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import type {
+  AddLocalRepoDto,
+  CreateProjectDto,
+  DeployDto,
+  UpdateRepoDto,
+} from './repos.dto';
 
 @Injectable()
 export class ReposService {
@@ -32,6 +45,7 @@ export class ReposService {
     private readonly alerts: AlertsService,
     private readonly security: SecurityService,
     private readonly rollout: RolloutService,
+    @InjectQueue(QUEUES.DEPLOY) private readonly deployQueue: Queue<DeployJob>,
   ) {}
 
   list() {
@@ -54,38 +68,151 @@ export class ReposService {
   }
 
   /** Connects a GitHub repo (or re-indexes it if already connected). */
-  async connect(fullName: string) {
+  async connect(fullName: string, branch?: string) {
     const remote = await this.github.viewRepo(fullName);
+    if (branch && branch !== remote.defaultBranch) {
+      const branches = await this.github.listBranches(
+        remote.fullName,
+        remote.defaultBranch,
+      );
+      if (!branches.includes(branch))
+        throw new BadRequestException(
+          `Branch "${branch}" doesn't exist on ${remote.fullName}`,
+        );
+    }
+    // A re-connect refreshes GitHub's default but keeps the branch already chosen.
     const repo = await this.prisma.repo.upsert({
       where: { fullName: remote.fullName },
       create: {
         fullName: remote.fullName,
         url: remote.url,
         defaultBranch: remote.defaultBranch,
+        workingBranch: branch ?? remote.defaultBranch,
         language: remote.language,
       },
-      update: { url: remote.url, defaultBranch: remote.defaultBranch },
+      update: {
+        url: remote.url,
+        defaultBranch: remote.defaultBranch,
+        ...(branch ? { workingBranch: branch } : {}),
+      },
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run };
   }
 
-  /** New project: creates the repo on GitHub, connects it, and starts indexing. */
+  /** Reads a local folder's branches and GitHub link, for the add-local dialog. */
+  async inspectLocal(path: string) {
+    const full = path?.trim().replace(/^~(?=\/|$)/, homedir());
+    if (!full || !isAbsolute(full))
+      throw new BadRequestException('Enter an absolute folder path');
+    try {
+      return await this.workspaces.inspectLocal(resolve(full));
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /**
+   * Adds a repo from a folder on this machine. Gantry makes its own clone from it, so
+   * agents never touch the user's checkout. With a GitHub origin the repo behaves like a
+   * connected one (and attaches to the existing row if already connected); without one
+   * it is local-only: work ends on a gantry/* branch pushed back to the folder.
+   */
+  async addLocal(dto: AddLocalRepoDto) {
+    const info = await this.inspectLocal(dto.path);
+    const branch = dto.branch ?? info.currentBranch ?? info.branches[0];
+    if (!branch || !info.branches.includes(branch))
+      throw new BadRequestException(
+        `Branch "${branch ?? ''}" doesn't exist in ${info.root}`,
+      );
+
+    let remote: Awaited<ReturnType<GithubService['viewRepo']>> | null = null;
+    if (info.githubFullName) {
+      remote = await this.github
+        .viewRepo(info.githubFullName)
+        .catch(() => null);
+    }
+
+    let repo;
+    if (remote) {
+      repo = await this.prisma.repo.upsert({
+        where: { fullName: remote.fullName },
+        create: {
+          fullName: remote.fullName,
+          url: remote.url,
+          defaultBranch: remote.defaultBranch,
+          workingBranch: branch,
+          language: remote.language,
+          sourcePath: info.root,
+        },
+        update: {
+          url: remote.url,
+          defaultBranch: remote.defaultBranch,
+          sourcePath: info.root,
+          ...(dto.branch ? { workingBranch: dto.branch } : {}),
+        },
+      });
+    } else {
+      const base = `local/${basename(info.root).replace(/[^\w.-]/g, '-')}`;
+      let fullName = base;
+      for (let n = 2; ; n++) {
+        const taken = await this.prisma.repo.findUnique({
+          where: { fullName },
+        });
+        if (!taken || taken.sourcePath === info.root) break;
+        fullName = `${base}-${n}`;
+      }
+      repo = await this.prisma.repo.upsert({
+        where: { fullName },
+        create: {
+          fullName,
+          url: `file://${info.root}`,
+          defaultBranch: branch,
+          workingBranch: branch,
+          sourcePath: info.root,
+          localOnly: true,
+        },
+        update: dto.branch ? { workingBranch: dto.branch } : {},
+      });
+    }
+    const run = await this.indexing.start(repo.id);
+    return { repo, run };
+  }
+
+  /**
+   * New project. Without a `type` it creates an empty GitHub repo and indexes it. With a
+   * `type` it creates the repo (GitHub, or a local folder), fills in the run config from the
+   * template, and opens a scaffold run that waits for plan approval like any other change.
+   */
   async createNewProject(dto: CreateProjectDto) {
-    const args = ['repo', 'create', dto.name, '--private'];
-    if (dto.description) args.push('-d', dto.description);
-    const output = await execOrThrow('gh', args);
-    const branch = await this.github.ensureInitialCommit(
+    if (dto.type) return this.createScaffoldProject(dto, dto.type);
+    if (dto.local)
+      throw new BadRequestException(
+        'Choose a project type for a local project',
+      );
+    const args = [
+      'repo',
+      'create',
       dto.name,
+      dto.visibility === 'public' ? '--public' : '--private',
+    ];
+    if (dto.description) args.push('-d', dto.description);
+    const output = await execOrThrow('gh', args, { timeoutMs: 60_000 });
+    const fullName = await this.resolveCreatedName(dto.name);
+    const branch = await this.github.ensureInitialCommit(
+      fullName,
       dto.description,
     );
-    const remote = await this.github.viewRepo(dto.name);
+    const remote = await this.github.viewRepo(fullName);
     const repo = await this.prisma.repo.upsert({
       where: { fullName: remote.fullName },
       create: {
         fullName: remote.fullName,
         url: remote.url,
         defaultBranch: remote.defaultBranch || branch,
+        workingBranch: remote.defaultBranch || branch,
         language: remote.language,
       },
       update: {
@@ -95,6 +222,132 @@ export class ReposService {
     });
     const run = await this.indexing.start(repo.id);
     return { repo, run, created: output.trim() };
+  }
+
+  /** `gh repo create name` puts the repo under the signed-in account; find out which. */
+  private async resolveCreatedName(name: string) {
+    if (name.includes('/')) return name;
+    const login = (
+      await execOrThrow('gh', ['api', 'user', '--jq', '.login'])
+    ).trim();
+    return `${login}/${name}`;
+  }
+
+  private async createScaffoldProject(
+    dto: CreateProjectDto,
+    type: 'frontend' | 'backend',
+  ) {
+    const template = getTemplate(type, dto.name, dto.description);
+    const common = {
+      language: template.language,
+      frameworks: template.frameworks,
+      installCommand: template.installCommand,
+      buildCommand: template.buildCommand,
+      testCommand: template.testCommand,
+      // Nothing to index yet: the scaffold PR adds the first code. Re-index after it merges.
+      status: 'ready' as const,
+    };
+    let repo;
+    if (dto.local) {
+      const folder = await this.createLocalFolder(dto);
+      repo = await this.prisma.repo.create({
+        data: {
+          ...common,
+          fullName: await this.freeLocalName(dto.name),
+          url: `file://${folder}`,
+          defaultBranch: 'main',
+          workingBranch: 'main',
+          sourcePath: folder,
+          localOnly: true,
+        },
+      });
+    } else {
+      const args = [
+        'repo',
+        'create',
+        dto.name,
+        dto.visibility === 'public' ? '--public' : '--private',
+      ];
+      if (dto.description) args.push('-d', dto.description);
+      await execOrThrow('gh', args, { timeoutMs: 60_000 });
+      const fullName = await this.resolveCreatedName(dto.name);
+      const branch = await this.github.ensureInitialCommit(
+        fullName,
+        dto.description,
+      );
+      const remote = await this.github.viewRepo(fullName);
+      repo = await this.prisma.repo.create({
+        data: {
+          ...common,
+          fullName: remote.fullName,
+          url: remote.url,
+          defaultBranch: remote.defaultBranch || branch,
+          workingBranch: remote.defaultBranch || branch,
+        },
+      });
+    }
+    const run = await this.prisma.run.create({
+      data: {
+        repoId: repo.id,
+        kind: 'change',
+        prompt: `Scaffold a new ${type} project`,
+        scope: { scaffold: type },
+        plan: scaffoldPlan(template),
+        status: 'awaiting_plan_approval',
+        requestedBy: 'user',
+      },
+    });
+    await this.activity.log({
+      repoId: repo.id,
+      actor: 'user',
+      action: 'project.created',
+      entityType: 'repo',
+      entityId: repo.id,
+      summary: `Created ${repo.fullName} from the ${type} template`,
+    });
+    return { repo, run };
+  }
+
+  /** A new folder under the data dir with one commit, so Gantry can clone from it. */
+  private async createLocalFolder(dto: CreateProjectDto) {
+    const folderName = basename(dto.name).replace(/[^\w.-]/g, '-');
+    const folder = resolve(this.workspaces.projectsDir, folderName);
+    if (await exists(folder))
+      throw new ConflictException(`${folder} already exists`);
+    await mkdir(folder, { recursive: true });
+    await execOrThrow('git', ['init', '-q', '-b', 'main'], { cwd: folder });
+    await writeFile(
+      join(folder, 'README.md'),
+      `# ${folderName}\n\n${dto.description ? `${dto.description}\n\n` : ''}Created with Gantry.\n`,
+    );
+    await execOrThrow('git', ['add', '-A'], { cwd: folder });
+    await execOrThrow(
+      'git',
+      [
+        '-c',
+        'user.name=Gantry',
+        '-c',
+        'user.email=gantry@localhost',
+        'commit',
+        '-q',
+        '-m',
+        'Initialize repository',
+      ],
+      { cwd: folder },
+    );
+    return folder;
+  }
+
+  private async freeLocalName(name: string) {
+    const base = `local/${basename(name).replace(/[^\w.-]/g, '-')}`;
+    let fullName = base;
+    for (
+      let n = 2;
+      await this.prisma.repo.findUnique({ where: { fullName } });
+      n++
+    )
+      fullName = `${base}-${n}`;
+    return fullName;
   }
 
   /** Bulk import: connects every repo from `gh repo list` that isn't in Gantry yet. */
@@ -112,6 +365,7 @@ export class ReposService {
           fullName: repo.fullName,
           url: repo.url,
           defaultBranch: repo.defaultBranch,
+          workingBranch: repo.defaultBranch,
           language: repo.language,
         },
       });
@@ -171,6 +425,7 @@ export class ReposService {
       where: { repoId: id, status: 'ok' },
       orderBy: { createdAt: 'desc' },
     });
+    await this.assertNoDeployRunning(id);
     const sha = await this.currentSha(repo.fullName);
     const deployment = await this.prisma.deployment.create({
       data: {
@@ -185,40 +440,15 @@ export class ReposService {
       },
     });
 
-    await this.prisma.repo.update({
+    const updated = await this.prisma.repo.update({
       where: { id },
       data: { lastDeployAt: new Date(), lastDeployStatus: 'running' },
     });
-    const result = await this.workspaces.runShell(
-      this.workspaces.repoPath(repo.fullName),
-      command,
-      () => {},
-      DEPLOY_TIMEOUT_MS,
-      this.deployEnv(repo.deployEnvironment, sha, previous?.sha),
+    await this.deployQueue.add(
+      'deploy',
+      { deploymentId: deployment.id },
+      { jobId: deployment.id },
     );
-    const output = tail((result.stdout + result.stderr).trim(), 2_000);
-    const status = result.code === 0 ? 'ok' : 'failed';
-    await this.prisma.deployment.update({
-      where: { id: deployment.id },
-      data: { status, output, finishedAt: new Date() },
-    });
-    const updated = await this.prisma.repo.update({
-      where: { id },
-      data: {
-        lastDeployAt: new Date(),
-        lastDeployStatus: status,
-        lastDeployOutput: output,
-      },
-    });
-    await this.activity.log({
-      repoId: id,
-      actor: actor.name,
-      action: 'repo.deployed',
-      entityType: 'deployment',
-      entityId: deployment.id,
-      summary: `$ ${command.slice(0, 100)} → ${status}`,
-      after: { status, output, sha, deploymentId: deployment.id },
-    });
     return updated;
   }
 
@@ -274,6 +504,7 @@ export class ReposService {
       });
     }
 
+    await this.assertNoDeployRunning(id);
     const currentSha = await this.currentSha(repo.fullName);
     const deployment = await this.prisma.deployment.create({
       data: {
@@ -284,67 +515,30 @@ export class ReposService {
         environment: repo.deployEnvironment,
         sha: target!.sha,
         previousSha: currentSha,
+        rollbackOfId: target!.id,
         actor: actor.name,
         approvedBy: approver.name,
         override: approval.overrideApplied,
         reason: dto.reason?.trim() || null,
       },
     });
-    const result = await this.workspaces.runShell(
-      this.workspaces.repoPath(repo.fullName),
-      command,
-      () => {},
-      DEPLOY_TIMEOUT_MS,
-      this.deployEnv(repo.deployEnvironment, target!.sha, currentSha),
-    );
-    const output = tail((result.stdout + result.stderr).trim(), 2_000);
-    const status = result.code === 0 ? 'ok' : 'failed';
-    await this.prisma.deployment.update({
-      where: { id: deployment.id },
-      data: { status, output, finishedAt: new Date() },
-    });
-    if (status === 'ok') {
-      await this.prisma.deployment.update({
-        where: { id: deploymentId },
-        data: { rolledBackAt: new Date() },
-      });
-    }
     const updated = await this.prisma.repo.update({
       where: { id },
-      data: {
-        lastDeployAt: new Date(),
-        lastDeployStatus: status === 'ok' ? 'rolled_back' : 'failed',
-        lastDeployOutput: output,
-      },
+      data: { lastDeployAt: new Date(), lastDeployStatus: 'running' },
     });
-    await this.activity.log({
-      repoId: id,
-      actor: actor.name,
-      action: 'repo.rolled_back',
-      entityType: 'deployment',
-      entityId: deployment.id,
-      summary: `Rolled back ${target!.sha?.slice(0, 8) ?? 'deployment'} → ${status}`,
-      after: {
-        status,
-        output,
-        sha: target!.sha,
-        approver: approver.name,
-        deploymentId: deployment.id,
-      },
-    });
+    await this.deployQueue.add(
+      'rollback',
+      { deploymentId: deployment.id },
+      { jobId: deployment.id },
+    );
     return updated;
   }
 
-  private deployEnv(
-    environment: string | null,
-    sha: string | null,
-    previousSha?: string | null,
-  ): NodeJS.ProcessEnv {
-    return {
-      GANTRY_ENV: environment ?? '',
-      GANTRY_SHA: sha ?? '',
-      GANTRY_PREVIOUS_SHA: previousSha ?? '',
-    };
+  private async assertNoDeployRunning(repoId: string) {
+    const running = await this.prisma.deployment.findFirst({
+      where: { repoId, status: 'running' },
+    });
+    if (running) throw new ConflictException('A deployment is already running');
   }
 
   private async currentSha(fullName: string): Promise<string | null> {
@@ -359,8 +553,82 @@ export class ReposService {
       : null;
   }
 
-  async update(id: string, dto: UpdateRepoDto) {
-    await this.get(id);
-    return this.prisma.repo.update({ where: { id }, data: dto });
+  /** Branches on GitHub, default first, plus which one Gantry works on. */
+  async branches(id: string) {
+    const repo = await this.get(id);
+    const branches = await this.branchNames(repo);
+    return {
+      defaultBranch: repo.defaultBranch,
+      workingBranch: repo.workingBranch,
+      branches,
+    };
   }
+
+  /** Local-only repos list the folder's branches; the rest ask GitHub. */
+  private async branchNames(repo: {
+    fullName: string;
+    defaultBranch: string;
+    localOnly: boolean;
+    sourcePath: string | null;
+  }) {
+    if (repo.localOnly && repo.sourcePath)
+      return (await this.workspaces.inspectLocal(repo.sourcePath)).branches;
+    return this.github.listBranches(repo.fullName, repo.defaultBranch);
+  }
+
+  async update(id: string, dto: UpdateRepoDto) {
+    const repo = await this.get(id);
+    const { workingBranch, ...config } = dto;
+    const switching = workingBranch && workingBranch !== repo.workingBranch;
+    if (switching) {
+      const branches = await this.branchNames(repo);
+      if (!branches.includes(workingBranch))
+        throw new BadRequestException(
+          `Branch "${workingBranch}" doesn't exist on ${repo.fullName}`,
+        );
+    }
+    const updated = await this.prisma.repo.update({
+      where: { id },
+      data: { ...config, ...(switching ? { workingBranch } : {}) },
+    });
+    // The catalog describes the working branch, so a switch re-indexes in place.
+    if (switching) await this.indexing.start(id);
+    return updated;
+  }
+}
+
+async function exists(path: string) {
+  const { access } = await import('node:fs/promises');
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Plan shown for approval: lists the template files, since nothing is generated. */
+function scaffoldPlan(template: ScaffoldTemplate) {
+  const files = Object.keys(template.files).sort();
+  return {
+    summary: `Add the ${template.label} starter: fixed template files with install, build and test commands, verified before review.`,
+    steps: [
+      {
+        title: 'Write the template files',
+        detail:
+          'Copies the fixed starter files into a gantry/* branch. No model writes them.',
+        files,
+      },
+      {
+        title: 'Verify',
+        detail: `Runs \`${template.installCommand}\`, then \`${template.buildCommand}\` or \`${template.testCommand}\`.`,
+        files: [],
+      },
+    ],
+    filesToTouch: files,
+    acceptanceCriteria: [
+      'The starter installs without errors',
+      'The build and the example test pass',
+      'Nothing is merged until a person approves the change',
+    ],
+    risks: [],
+  };
 }

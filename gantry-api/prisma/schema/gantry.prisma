@@ -130,8 +130,15 @@ model Repo {
   id             String     @id @default(uuid()) @db.Uuid
   fullName       String     @unique @map("full_name")
   url            String
+  /// GitHub's default branch: informational only.
   defaultBranch  String     @default("main") @map("default_branch")
+  /// The branch Gantry clones, indexes and uses as the PR base. Set on connect, never overwritten by a re-connect.
+  workingBranch  String     @default("main") @map("working_branch")
   localPath      String?    @map("local_path")
+  /// A folder on this machine the repo was added from (#41). Gantry clones from it and never edits it.
+  sourcePath     String?    @map("source_path")
+  /// No GitHub remote: work ends at a gantry/* branch pushed back to sourcePath, with no PR.
+  localOnly      Boolean    @default(false) @map("local_only")
   status         RepoStatus @default(pending)
   error          String?
   language       String?
@@ -389,6 +396,8 @@ model TestCase {
   slug        String
   name        String
   description String
+  /// "manual" (added by a person) or "index" (read from the repo's test files; replaced on re-scan).
+  source      String   @default("manual")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   module  Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
@@ -623,6 +632,8 @@ model Deployment {
   /// True when a person approved their own action; the reason is logged in ActivityLog.
   override     Boolean   @default(false)
   reason       String?
+  /// For a rollback: the deployment being reversed.
+  rollbackOfId String?   @map("rollback_of_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
   rolledBackAt DateTime? @map("rolled_back_at") @db.Timestamptz(3)
@@ -646,6 +657,8 @@ model Run {
   branch         String?
   worktreePath   String?   @map("worktree_path")
   baseSha        String?   @map("base_sha")
+  /// Branch this change is based on and its PR targets; null means the repo's workingBranch.
+  baseBranch     String?   @map("base_branch")
   /// Plan agent output: { summary, steps, filesToTouch, acceptanceCriteria, risks }
   plan           Json?
   planFeedback   String?   @map("plan_feedback")
@@ -764,6 +777,8 @@ model AuditReport {
   repoId    String     @map("repo_id") @db.Uuid
   /// One-line result of the deterministic audit engine (P9).
   summary   String?
+  /// Set when the audit job failed, so the page shows a failure instead of "running" forever.
+  error     String?
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   items     AuditItem[]
 

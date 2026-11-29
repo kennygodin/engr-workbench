@@ -54,7 +54,7 @@ function NavItem({
       <Icon className="size-4" />
       <span className="flex-1">{label}</span>
       {count ? (
-        <span className="bg-status-warning text-status-warning-foreground px-1.5 text-[10px] font-semibold tabular-nums">
+        <span className="bg-status-warning text-status-warning-foreground text-3xs px-1.5 font-semibold tabular-nums">
           {count}
         </span>
       ) : null}
@@ -79,7 +79,7 @@ export function AppShell() {
           </span>
         </Link>
         <div className="border-b px-4 py-3">
-          <div className="text-muted-foreground text-[10px] font-medium tracking-wider uppercase">
+          <div className="text-muted-foreground text-3xs font-medium tracking-wider uppercase">
             Workspace
           </div>
           <div className="mt-0.5 text-xs font-medium">WayaBank Engineering</div>
@@ -102,7 +102,7 @@ export function AppShell() {
             <NavItem to="/users" icon={RiUserLine} label="Users" />
           )}
         </nav>
-        <div className="text-muted-foreground mt-auto border-t p-3 text-[11px]">
+        <div className="text-muted-foreground text-2xs mt-auto border-t p-3">
           Agents: Claude · maker/checker on
         </div>
       </aside>
@@ -124,7 +124,7 @@ export function AppShell() {
           <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
             Signed in as{" "}
             <strong className="text-foreground">{user?.name}</strong>
-            <span className="border-border rounded border px-1.5 py-0.5 text-[10px]">
+            <span className="border-border text-3xs rounded border px-1.5 py-0.5">
               {user?.role}
             </span>
           </span>
