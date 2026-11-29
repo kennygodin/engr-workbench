@@ -81,6 +81,15 @@ Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
   clone, so a separate clone job would only add a queue hop.
 - Test repos from phase 5/6 (`local/*`) were deleted from the DB, `~/.gantry` and worktrees.
 
+### Closed out (2026-11-29)
+
+Phases 1 to 6 and #36 are done. Branch `gantry/ci-integration` is pushed and PR #15 is open against
+`main` (`kennygodin/engr-workbench`); it waits for a person to review and merge. The phase 5 test PR
+`kennygodin/nest-fintech#24` was closed (its branch `gantry/9e82c8ec` is still on GitHub). Still open:
+#43 (deferred), creating a GitHub repo from a template (untested), the auto-fix loop after a failed
+verify (untested), the Waya AI gateway (untested). `.claude/settings.json` has local permission
+changes and is intentionally not committed.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
