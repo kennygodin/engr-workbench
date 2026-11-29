@@ -102,6 +102,19 @@ timeout instead of retrying it. Also seen: the maker's `bash` is not sandboxed t
 read-path deny list in the OpenCode agent config; add it to a later hardening phase.
 Test repos from this check were deleted.
 
+### Waya AI gateway check (2026-11-29)
+
+`waya/platform` works for every role (index, plan, maker, checker). On a local repo: index 25 s,
+a full change (plan, make, check, verify) in 54 s with the checker approving and tests green, cost
+$0.0035 reported. Free OpenCode models took minutes for the same steps. To use it, set
+`AGENT_MODEL_INDEX`, `AGENT_MODEL_PLAN`, `AGENT_MODEL_MAKER`, `AGENT_MODEL_CHECKER` and
+`AGENT_MODEL_AUDIT` to `waya/platform` in `gantry-api/.env`. The provider is already in
+`~/.config/opencode/opencode.json` with `apiKey` = `{env:WAYA_API_KEY}`, so **the worker process
+must have `WAYA_API_KEY` in its environment**: it is exported in `~/.zshrc`, which a worker started
+from a non-interactive shell or an IDE does not load (symptom: every run fails with a 401 "No valid
+API key"). Start the worker from a terminal that has the variable. Staging gateway, so code in
+prompts goes to WayaBank's own service, not to Anthropic.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
@@ -282,8 +295,7 @@ Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and r
   one local DB. Work only in `gantry-ci-integration`.
 - A slow connection to GitHub made clones time out. Pre-clone with
   `gh repo clone <owner>/<repo> ~/.gantry/repos/<owner>__<repo> -- --depth 1 --single-branch --branch <default> --no-tags`.
-- Waya AI gateway (`waya/platform` in OpenCode) is untested for tool calling; try it after the
-  demo (see the Waya AI setup guide). The runtime stays on free OpenCode models for now.
+- Waya AI gateway (`waya/platform` in OpenCode): tested 2026-11-29, works (see "Waya AI gateway check" above).
 
 **Demo repos:** `WAYA-MULTI-LINK/QUICKEX-CARD-PORTAL-FRONTEND` (default branch `staging`,
 about 0.4 MB) is the primary; `WAYA-MULTI-LINK/WAYABANK-BVN-VERIFICATION-WEB` is the backup.
