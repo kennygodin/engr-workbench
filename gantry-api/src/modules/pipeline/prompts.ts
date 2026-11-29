@@ -41,9 +41,9 @@ ${featureName ? `Make the first feature named "${featureName}" the authoritative
 Do not invent routes or tests that are not in the repository. Do not return other modules.`;
 }
 
-export function indexPrompt(fullName: string) {
+export function indexPrompt(fullName: string, overview?: string) {
   return `Index the repository ${fullName} in the current directory.
-
+${overview ? `\nHere is the repository layout and its manifests, already collected for you. Start from this; open only the files you need to confirm routes, features and tests.\n\n<overview>\n${overview}\n</overview>\n` : ''}
 Group the code into 3 to 15 functional modules. Prefer business areas (Authentication, KYC, Payouts, Notifications) over technical layers. A shared or core area can be its own module.
 
 For each module give:

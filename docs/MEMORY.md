@@ -123,8 +123,16 @@ pub/sub payload is dropped; #23 PR creation reuses an open PR for the branch; #2
 their local branch are removed once a PR is open and on cancel (kept after failure so Retry
 works). Still synchronous: the rollout service's merge-and-deploy path and health checks (both
 have timeouts). Migrations `20261129110000_add_audit_report_error` and
-`20261129120000_add_deployment_rollback_of` applied locally. Next: #27/#28 (speed), then phase 3
-(single-human approval).
+`20261129120000_add_deployment_rollback_of` applied locally.
+
+**AUDIT #27, #28 (2026-11-29):** `ensureWorktree` now calls `WorkspacesService.ensureClone` (clone only
+if missing) and `createWorktree` does the single fetch of the base branch; the full sync
+(fetch + checkout + reset) is gone from the plan path. The index prompt includes
+`repoOverview()` (directory tree with file counts + root manifests, ~3-14 KB), and indexing
+runs on a `gantry-indexer` OpenCode agent with `steps: 40` (checked: OpenCode stops the tool
+loop at the cap and the model answers). Plan still creates the worktree before approval (it needs
+the code and the clone is shared). Not timed on a real repo. Next: phase 3 (single-human
+approval), see the top of this file.
 
 Use Sonnet for phases 2-5 once `docs/AUDIT.md` exists. Keep each fix small and run
 `cd gantry-api && bun run check` and `cd gantry-web && bun run typecheck` after it.

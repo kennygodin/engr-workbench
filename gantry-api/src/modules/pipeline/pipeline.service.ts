@@ -726,7 +726,7 @@ export class PipelineService {
 
   private async ensureWorktree(run: RunWithContext) {
     if (run.worktreePath && run.baseSha) return run.worktreePath;
-    await this.workspaces.syncClone(run.repo);
+    await this.workspaces.ensureClone(run.repo);
     const worktree = await this.workspaces.createWorktree(
       run.repo,
       run.id,

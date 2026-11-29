@@ -270,6 +270,19 @@ const OPENCODE_CONFIG = JSON.stringify({
         task: 'deny',
       },
     },
+    // Indexing is a survey, not a deep read: cap the turns so a free model can't wander.
+    'gantry-indexer': {
+      mode: 'primary',
+      description: 'Read-only and turn-capped, for mapping a repository.',
+      steps: 40,
+      permission: {
+        edit: 'deny',
+        write: 'deny',
+        bash: 'deny',
+        webfetch: 'deny',
+        task: 'deny',
+      },
+    },
     'gantry-maker': {
       mode: 'primary',
       description: 'Edits files in the worktree; Gantry owns git and PRs.',
@@ -290,7 +303,7 @@ const OPENCODE_CONFIG = JSON.stringify({
 });
 
 const OPENCODE_AGENTS: Record<AgentRole, string> = {
-  index: 'gantry-readonly',
+  index: 'gantry-indexer',
   plan: 'gantry-readonly',
   maker: 'gantry-maker',
   checker: 'gantry-readonly',

@@ -23,6 +23,7 @@ import { syncIndexedEndpoints } from '../api-registry/endpoint-sync';
 import { replaceIndexedCatalogItems } from '../catalog/catalog-items';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
+import { repoOverview } from './repo-overview';
 import {
   INDEX_INSTRUCTIONS,
   REBUILD_INSTRUCTIONS,
@@ -100,7 +101,7 @@ export class IndexProcessor extends WorkerHost {
       const result = await this.agent.run({
         role: 'index',
         cwd: clone.path,
-        prompt: indexPrompt(repo.fullName),
+        prompt: indexPrompt(repo.fullName, await repoOverview(clone.path)),
         instructions: INDEX_INSTRUCTIONS,
         outputSchema: toOutputSchema(indexSchema),
         effort: 'medium',

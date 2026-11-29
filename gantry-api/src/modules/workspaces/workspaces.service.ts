@@ -109,6 +109,21 @@ export class WorkspacesService {
   }
 
   /**
+   * Makes sure the clone exists without syncing it. A worktree only needs `origin/<base>`,
+   * which `createWorktree` fetches itself, so a full sync (fetch, checkout, reset) first
+   * would repeat that work.
+   */
+  ensureClone(repo: RepoRef, onLine?: (line: string) => void) {
+    const path = this.repoPath(repo.fullName);
+    return withLock(path, async () => {
+      if (!existsSync(join(path, '.git'))) {
+        await this.cloneFresh(repo, path, onLine);
+      }
+      return path;
+    });
+  }
+
+  /**
    * First clone: partial (blobs download on demand), shallow, into a temp folder that is
    * renamed when done, so a failed clone never leaves a half-made folder behind.
    * Retries twice with backoff; a stalled connection is cut by git's low-speed limit.
