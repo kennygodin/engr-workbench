@@ -112,8 +112,20 @@ $0.0035 reported. Free OpenCode models took minutes for the same steps. To use i
 `~/.config/opencode/opencode.json` with `apiKey` = `{env:WAYA_API_KEY}`, so **the worker process
 must have `WAYA_API_KEY` in its environment**: it is exported in `~/.zshrc`, which a worker started
 from a non-interactive shell or an IDE does not load (symptom: every run fails with a 401 "No valid
-API key"). Start the worker from a terminal that has the variable. Staging gateway, so code in
-prompts goes to WayaBank's own service, not to Anthropic.
+API key"). Start the worker from a terminal that has the variable.
+
+What `waya/platform` is (from the Waya AI engineer setup guide, 24 Nov 2026, and calls made
+2026-11-29): the WayaBank gateway (`ai-api.staging.wayabank.ng`) in front of a router. `platform`
+tries free models first and falls back to paid DeepSeek; `paid-only` forces paid DeepSeek. Two
+test calls were both answered by `paid/deepseek-flash` (the reply's `model` field shows who
+answered). So code in Gantry prompts reaches WayaBank's gateway and then third-party providers
+(free models, DeepSeek), not only WayaBank's own servers; the guide says no customer personal data,
+card numbers, passwords or production secrets in prompts. Limits: the key's caller group sets the
+rate (external-callers 60 requests/min, burst 10), and a call can take up to 3 minutes. A 429 is
+retried by Gantry after 10/30/60 s. Cost: the simple JSON API returns `cost_usd` per call; the
+OpenAI-style API that OpenCode uses returns token usage and no cost, so the figures in Gantry
+(`Run.costUsd`, "Agent spend") are OpenCode's estimate from tokens, not the gateway's own number
+and not a bill. Platform owners (Godswill Umoh, Taiwo Fasanya) hold the real usage.
 
 ### Catalog gaps fixed (2026-11-29): stories, criteria, screens, test cases
 
