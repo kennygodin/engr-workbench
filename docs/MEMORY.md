@@ -15,7 +15,7 @@ rollback/merge/rollout policy, audited override when `AUTH_DEMO_MODE=true`). The
 `main.ts` and `worker.ts`; `evaluateApproval`, `authorizeRoute` and `checkOverrideAllowed` accept
 `requireFourEyes` to override it (tests use `withFourEyes()`). `/auth/config` returns
 `requireFourEyes`; the web hides the override UI unless four-eyes and demo mode are both on.
-Phase 2 is complete except #40 (b)(e)(f) and #42.
+Phase 2 is complete (see Phase 6 progress for #40 and #42).
 
 ### Phase 4 done (2026-11-29): UI consistency (AUDIT #30–#35, #38)
 
@@ -71,13 +71,19 @@ Phase 5 done. Not covered: auto-fix after a failed verify, UI walk-through.
   with a local backend end to end and a local frontend through the dialog up to plan approval.
   Not run against GitHub (it would create a real repo). The description is stored in the README
   only; adapting the template with the planner is not done.
-- **Still open:** #40 (b) (decided: keep the git credential helper, timeouts already set), (e)
-  clone progress and cancel on the repo card, (f) clone as its own job on connect. Test repos
-  `local/scaffold-demo` and `local/scaffold-web-demo` (and `local/e2e-backend`) exist in the local DB.
+- **#40 (e) done:** indexing is cancellable. `IndexProcessor.process` watches the DB for a cancel
+  and aborts the clone/agent through `abortContext`; a cancelled index puts the repo back to
+  `ready` (it was indexed before) or `failed: Cancelled` (never indexed). The repo page banner
+  (`IndexProgress`) shows the latest log line and a Cancel button. Checked on nest-fintech: cancel
+  after 25 s stopped the agent, run `cancelled`, repo `ready`.
+- **#40 (b) and (f) closed as not needed:** (b) git uses the existing credential helper with
+  `http.lowSpeedLimit` and timeouts, so no token handling; (f) indexing already starts with the
+  clone, so a separate clone job would only add a queue hop.
+- Test repos from phase 5/6 (`local/*`) were deleted from the DB, `~/.gantry` and worktrees.
 
 ### Later phases (decided 2026-11-29)
 
-- **Phase 6, leftovers (done 2026-11-29 except #40 (b)(e)(f)):** see "Phase 6 progress" below.
+- **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.
 - **Phase 7, structure:** #36 (split oversized page files), #43 (several branches per repo,
   only if needed).
 

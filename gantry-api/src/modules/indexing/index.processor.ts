@@ -1,6 +1,7 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
+import { abortContext } from '../../common/utils/exec';
 import { slugify } from '../../common/utils/slug';
 import type { Prisma } from '../../generated/prisma/client';
 import {
@@ -68,8 +69,28 @@ export class IndexProcessor extends WorkerHost {
       });
   }
 
+  /**
+   * A cancel is a database write from another process: watch for it and kill the clone or
+   * agent this job is running, instead of letting a slow clone run to the end.
+   */
   async process(job: Job<RunJob>) {
     const { runId } = job.data;
+    if (await this.state.isCancelled(runId)) return;
+    const abort = new AbortController();
+    const watcher = setInterval(() => {
+      void this.state
+        .isCancelled(runId)
+        .then((cancelled) => cancelled && abort.abort())
+        .catch(() => undefined);
+    }, 2000);
+    try {
+      await abortContext.run(abort.signal, () => this.processRun(runId));
+    } finally {
+      clearInterval(watcher);
+    }
+  }
+
+  private async processRun(runId: string) {
     const run = await this.prisma.run.findUniqueOrThrow({
       where: { id: runId },
       include: { repo: true },
@@ -129,6 +150,10 @@ export class IndexProcessor extends WorkerHost {
       });
       await this.state.setStatus(runId, 'completed');
     } catch (error) {
+      if (await this.state.isCancelled(runId)) {
+        await this.afterCancel(runId, repo.id, step?.id);
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Index ${runId} failed: ${message}`);
       // A step left "running" (e.g. saving the index threw after the agent finished) would stay so forever.
@@ -143,6 +168,26 @@ export class IndexProcessor extends WorkerHost {
       await this.events.emit(runId, { type: 'error', message });
       await this.state.setStatus(runId, 'failed', { error: message });
     }
+  }
+
+  /** A cancelled index: put the repo back to what it was, and close the step it was in. */
+  private async afterCancel(runId: string, repoId: string, stepId?: string) {
+    if (stepId)
+      await this.state
+        .finishStep(runId, stepId, { ok: false, summary: 'Cancelled' })
+        .catch(() => undefined);
+    const repo = await this.prisma.repo.findUnique({ where: { id: repoId } });
+    // Never indexed: nothing to show, so a retry is needed. Indexed before: still usable.
+    await this.prisma.repo.update({
+      where: { id: repoId },
+      data: repo?.lastIndexedAt
+        ? { status: 'ready' }
+        : { status: 'failed', error: 'Cancelled. Re-index to try again.' },
+    });
+    await this.events.emit(runId, {
+      type: 'log',
+      message: 'Indexing cancelled',
+    });
   }
 
   /** Rebuild one module/feature from the code without touching other catalog entries. */

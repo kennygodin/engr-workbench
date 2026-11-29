@@ -10,7 +10,7 @@ import {
   RiShareForwardLine,
   RiStackLine,
 } from "@remixicon/react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { BranchSelect } from "@/components/branch-select";
 import { EmptyState } from "@/components/common/empty-state";
@@ -76,6 +76,7 @@ import {
   useUpdateRunConfig,
   type RunConfig,
 } from "../api";
+import { IndexProgress } from "../components/index-progress";
 
 export function RepoDetailPage() {
   const { repoId = "" } = useParams();
@@ -185,18 +186,7 @@ export function RepoDetailPage() {
             <AlertDescription>{data.error}</AlertDescription>
           </Alert>
         )}
-        {busy && latestIndex && (
-          <Alert>
-            <Spinner />
-            <AlertTitle>Mapping this repository</AlertTitle>
-            <AlertDescription>
-              An agent is reading the code and grouping it into modules.{" "}
-              <Link className="underline" to={`/runs/${latestIndex.id}`}>
-                Watch the live log
-              </Link>
-            </AlertDescription>
-          </Alert>
-        )}
+        {busy && latestIndex && <IndexProgress runId={latestIndex.id} />}
 
         <Tabs defaultValue="modules">
           <TabsList variant="line">
