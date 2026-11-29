@@ -396,6 +396,8 @@ model TestCase {
   slug        String
   name        String
   description String
+  /// "manual" (added by a person) or "index" (read from the repo's test files; replaced on re-scan).
+  source      String   @default("manual")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   module  Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)

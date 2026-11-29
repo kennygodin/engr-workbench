@@ -25,6 +25,7 @@ import { replaceIndexedCatalogItems } from '../catalog/catalog-items';
 import { RunEventsService, RunStateService } from '../events';
 import { WorkspacesService } from '../workspaces';
 import { repoOverview } from './repo-overview';
+import { readTestCases, syncIndexedTestCases } from './test-cases';
 import {
   INDEX_INSTRUCTIONS,
   REBUILD_INSTRUCTIONS,
@@ -143,6 +144,7 @@ export class IndexProcessor extends WorkerHost {
       }
 
       await this.saveIndex(repo.id, parsed.data, clone.sha);
+      await this.scanTests(repo.id, clone.path);
       await this.state.finishStep(runId, stepId, {
         ok: true,
         summary: `Found ${parsed.data.modules.length} modules (${parsed.data.language})`,
@@ -167,6 +169,28 @@ export class IndexProcessor extends WorkerHost {
       });
       await this.events.emit(runId, { type: 'error', message });
       await this.state.setStatus(runId, 'failed', { error: message });
+    }
+  }
+
+  /** Reads each module's test files from the clone and records their cases (no model). */
+  private async scanTests(repoId: string, root: string) {
+    try {
+      const modules = await this.prisma.module.findMany({
+        where: { repoId, isDeleted: false },
+        select: { id: true, testFiles: true },
+      });
+      for (const module of modules) {
+        const cases = await readTestCases(root, module.testFiles);
+        await this.prisma.$transaction(
+          (tx) => syncIndexedTestCases(tx, module.id, cases),
+          TX_OPTIONS,
+        );
+      }
+    } catch (error) {
+      // The catalog is already saved; a scan problem must not fail the index.
+      this.logger.warn(
+        `Test scan failed for ${repoId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -243,6 +267,7 @@ export class IndexProcessor extends WorkerHost {
       if (!output) throw new Error('Rebuild returned no module');
 
       await this.applyRebuild(module.id, output, feature?.name);
+      await this.scanTests(module.repoId, clone.path);
       const summary = feature
         ? `Rebuilt feature "${feature.name}" in ${module.name}`
         : `Rebuilt module "${module.name}"`;
@@ -334,7 +359,7 @@ export class IndexProcessor extends WorkerHost {
         data.paths = output.paths;
         data.health = output.health;
         data.healthNote = output.healthNote;
-        data.userStories = output.userStories ?? [];
+        data.userStories = storiesOf(output);
         data.acceptanceCriteria = output.acceptanceCriteria ?? [];
         data.testFiles = output.testFiles;
         data.features = output.features as Prisma.InputJsonValue;
@@ -375,7 +400,7 @@ export class IndexProcessor extends WorkerHost {
         const mirror = await replaceIndexedCatalogItems(
           tx,
           moduleId,
-          output.userStories ?? [],
+          storiesOf(output),
           output.acceptanceCriteria ?? [],
         );
         saved.userStories = mirror.userStories;
@@ -424,7 +449,7 @@ export class IndexProcessor extends WorkerHost {
       features: module.features,
       endpoints: module.endpoints,
       testFiles: module.testFiles,
-      userStories: module.userStories ?? [],
+      userStories: storiesOf(module),
       acceptanceCriteria: module.acceptanceCriteria ?? [],
       screens: module.screens ?? [],
     }));
@@ -458,7 +483,7 @@ export class IndexProcessor extends WorkerHost {
             paths: module.paths,
             health: module.health,
             healthNote: module.healthNote,
-            userStories: module.userStories ?? [],
+            userStories: storiesOf(module),
             acceptanceCriteria: module.acceptanceCriteria ?? [],
             features: module.features,
             endpoints: module.endpoints,
@@ -468,7 +493,7 @@ export class IndexProcessor extends WorkerHost {
         const mirror = await replaceIndexedCatalogItems(
           tx,
           saved.id,
-          module.userStories,
+          storiesOf(module),
           module.acceptanceCriteria,
         );
         saved.userStories = mirror.userStories;
@@ -550,6 +575,20 @@ function parseScope(scope: Prisma.JsonValue) {
 }
 
 /** First slug for a module name that isn't taken, adding "-x" on collision. */
+/**
+ * The module's own user stories, or when the model gave none, the stories of its features
+ * (each feature already lists them), so the Stories tab isn't empty after an index.
+ */
+function storiesOf(module: {
+  userStories?: string[];
+  features: { userStories: string[] }[];
+}) {
+  if (module.userStories?.length) return module.userStories;
+  return [
+    ...new Set(module.features.flatMap((feature) => feature.userStories)),
+  ];
+}
+
 function uniqueSlug(seen: Set<string>, name: string) {
   let slug = slugify(name) || 'module';
   while (seen.has(slug)) slug = `${slug}-x`;

@@ -378,6 +378,8 @@ export type TestCase = {
   slug: string;
   name: string;
   description: string;
+  /** "manual" or "index" (read from the repo's test files). */
+  source: string;
   createdAt: string;
   results: TestResult[];
 };

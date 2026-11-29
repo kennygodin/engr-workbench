@@ -51,7 +51,9 @@ For each module give:
 - summary: what it does
 - features, each with user stories written as "As a <role>, I can <action>"
 - endpoints: HTTP routes it serves (method + path). For a frontend, list the pages/routes it renders with method ROUTE.
-- testFiles: test files covering it ([] if none)
+- acceptanceCriteria: 3 to 6 checkable statements the module must satisfy ("Rejects a transfer above the daily limit")
+- screens: only for a frontend module, each page or screen it renders, with its route path (or file when there is no route), a title and a one-line description. Omit it for a backend module.
+- testFiles: test files covering it, as paths relative to the repo root ([] if none). List real files only.
 - health: good (coherent and tested), warning (no tests, or notable smells), critical (obvious bugs or security problems), with a one-sentence note
 
 Also detect the exact install, build and unit test commands from the package manifests and lockfiles (for example "bun install", "bun run build", "bun run test", "./mvnw test"). Give the command a person types in the repo root (for example "npm test", "npm run build", "npm ci"), never the body of a package.json script (not "jest" or "nest build"). Use null when a command does not exist. Never invent scripts that are not defined.`;

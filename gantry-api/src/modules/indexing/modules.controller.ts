@@ -4,10 +4,12 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Post,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { IndexingService } from './indexing.service';
 
 /** Entity includes used by every module response, so the UI can edit them. */
 const catalogInclude = {
@@ -41,7 +43,10 @@ function present<
 @ApiTags('modules')
 @Controller()
 export class ModulesController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly indexing: IndexingService,
+  ) {}
 
   @Get('repos/:repoId/modules')
   async list(@Param('repoId', ParseUUIDPipe) repoId: string) {
@@ -51,6 +56,12 @@ export class ModulesController {
       include: catalogInclude,
     });
     return modules.map(present);
+  }
+
+  /** Reads the module's test files and lists their cases (no model, no cost). */
+  @Post('modules/:id/test-cases/scan')
+  scanTestCases(@Param('id', ParseUUIDPipe) id: string) {
+    return this.indexing.scanTestCases(id);
   }
 
   @Get('modules/:id')

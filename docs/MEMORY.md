@@ -115,6 +115,22 @@ from a non-interactive shell or an IDE does not load (symptom: every run fails w
 API key"). Start the worker from a terminal that has the variable. Staging gateway, so code in
 prompts goes to WayaBank's own service, not to Anthropic.
 
+### Catalog gaps fixed (2026-11-29): stories, criteria, screens, test cases
+
+After a real index of WAYABANK-B2B-WEB the Stories, Screens and Test cases tabs were empty. Causes:
+the index prompt never asked for module-level acceptance criteria or screens (the schema had
+them); module user stories were only on features; and test cases were never read from code (only
+manual entry; `testFiles` just lists paths). Fixes: the index prompt now asks for acceptance
+criteria and, for frontends, screens (name, route path, title, description: catalog metadata,
+nothing is rendered); module stories fall back to the features' stories (`storiesOf` in
+`index.processor.ts`); test cases are read from the test files with static parsing, no model
+(`indexing/test-cases.ts`: JS/TS describe/it/test, Python, Go, JUnit/xUnit/NUnit/Rust), run after
+every index and rebuild, stored with `TestCase.source = 'index'` (migration
+`20261129130000_add_test_case_source`; manual cases are never touched; results survive a re-scan).
+`POST /modules/:id/test-cases/scan` and a "Scan test files" button re-read a module for free.
+Scanning the existing B2B catalog gave 75 cases across 11 modules. Stories, criteria and screens
+for already-indexed modules need a re-index (model call); the new test cases do not.
+
 ### Later phases (decided 2026-11-29)
 
 - **Phase 6, leftovers (done 2026-11-29):** see "Phase 6 progress" below.

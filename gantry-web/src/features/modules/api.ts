@@ -193,6 +193,19 @@ export function useDeleteTestCase(repoId: string, moduleId: string) {
   });
 }
 
+/** Reads the module's test files and lists their cases. Free: no model is used. */
+export function useScanTestCases(moduleId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ total: number; added: number; removed: number }>(
+        `/modules/${moduleId}/test-cases/scan`,
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["modules", moduleId] }),
+  });
+}
+
 export function useRecordTestResult(repoId: string, moduleId: string) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { ConfirmAction } from "@/components/common/confirm-action";
-import { RiAddLine, RiDeleteBinLine, RiFlashlightLine } from "@remixicon/react";
+import {
+  RiAddLine,
+  RiDeleteBinLine,
+  RiFlashlightLine,
+  RiSearchLine,
+} from "@remixicon/react";
 
 import { OptionSelect, plainOptions } from "@/components/common/option-select";
 import { toast } from "sonner";
@@ -17,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 
 import {
   Table,
@@ -34,6 +40,7 @@ import {
   useCreateTestCase,
   useDeleteTestCase,
   useRecordTestResult,
+  useScanTestCases,
   useUpdateTestCase,
 } from "../api";
 import { ACTOR } from "../actor";
@@ -48,7 +55,28 @@ export function TestsPanel({ module }: { module: Module }) {
   const remove = useDeleteTestCase(module.repoId, module.id);
   const rename = useUpdateTestCase(module.id);
   const record = useRecordTestResult(module.repoId, module.id);
+  const scan = useScanTestCases(module.id);
   const cases = module.testCases ?? [];
+
+  const scanButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={scan.isPending || !module.testFiles?.length}
+      onClick={() =>
+        scan.mutate(undefined, {
+          onSuccess: (result) =>
+            toast.success(
+              `Read ${result.total} test cases (${result.added} new, ${result.removed} removed)`,
+            ),
+          onError: (error) => toast.error(error.message),
+        })
+      }
+    >
+      {scan.isPending ? <Spinner /> : <RiSearchLine data-icon="inline-start" />}
+      Scan test files
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -104,73 +132,83 @@ export function TestsPanel({ module }: { module: Module }) {
         <EmptyState
           icon={<RiFlashlightLine />}
           title="No test cases yet"
-          description="Add one above, or re-index to discover test files."
+          description={
+            module.testFiles?.length
+              ? "Scan this module's test files to list their cases, or add one above."
+              : "No test files were found for this module. Add a case above."
+          }
+          action={module.testFiles?.length ? scanButton : undefined}
         />
       ) : (
-        <div className="border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Test case</TableHead>
-                <TableHead className="w-28">Latest result</TableHead>
-                <TableHead className="w-64">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {cases.map((testCase) => (
-                <TestCaseRow
-                  key={testCase.id}
-                  testCase={testCase}
-                  recording={recording === testCase.id}
-                  status={status}
-                  output={output}
-                  onStatus={setStatus}
-                  onOutput={setOutput}
-                  onRecord={() => {
-                    record.mutate(
-                      {
-                        id: testCase.id,
-                        status,
-                        output: output.trim() || undefined,
-                        actor: ACTOR,
-                      },
-                      {
-                        onSuccess: () => {
-                          setRecording(null);
-                          setOutput("");
-                          toast.success("Result recorded");
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-end">{scanButton}</div>
+          <div className="border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Test case</TableHead>
+                  <TableHead className="w-28">Latest result</TableHead>
+                  <TableHead className="w-64">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {cases.map((testCase) => (
+                  <TestCaseRow
+                    key={testCase.id}
+                    testCase={testCase}
+                    recording={recording === testCase.id}
+                    status={status}
+                    output={output}
+                    onStatus={setStatus}
+                    onOutput={setOutput}
+                    onRecord={() => {
+                      record.mutate(
+                        {
+                          id: testCase.id,
+                          status,
+                          output: output.trim() || undefined,
+                          actor: ACTOR,
                         },
+                        {
+                          onSuccess: () => {
+                            setRecording(null);
+                            setOutput("");
+                            toast.success("Result recorded");
+                          },
+                          onError: (error) => toast.error(error.message),
+                        },
+                      );
+                    }}
+                    onToggleRecord={() =>
+                      setRecording(
+                        recording === testCase.id ? null : testCase.id,
+                      )
+                    }
+                    onDelete={() =>
+                      remove.mutate(testCase.id, {
+                        onSuccess: () => toast.success("Test case removed"),
                         onError: (error) => toast.error(error.message),
-                      },
-                    );
-                  }}
-                  onToggleRecord={() =>
-                    setRecording(recording === testCase.id ? null : testCase.id)
-                  }
-                  onDelete={() =>
-                    remove.mutate(testCase.id, {
-                      onSuccess: () => toast.success("Test case removed"),
-                      onError: (error) => toast.error(error.message),
-                    })
-                  }
-                  onRename={(next) =>
-                    rename.mutate(
-                      {
-                        id: testCase.id,
-                        actor: ACTOR,
-                        name: next,
-                        description: testCase.description,
-                      },
-                      {
-                        onSuccess: () => toast.success("Test case saved"),
-                        onError: (error) => toast.error(error.message),
-                      },
-                    )
-                  }
-                />
-              ))}
-            </TableBody>
-          </Table>
+                      })
+                    }
+                    onRename={(next) =>
+                      rename.mutate(
+                        {
+                          id: testCase.id,
+                          actor: ACTOR,
+                          name: next,
+                          description: testCase.description,
+                        },
+                        {
+                          onSuccess: () => toast.success("Test case saved"),
+                          onError: (error) => toast.error(error.message),
+                        },
+                      )
+                    }
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
     </div>
@@ -206,16 +244,21 @@ export function TestCaseRow({
   return (
     <TableRow>
       <TableCell>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-1">
           <Input
-            className="h-7 max-w-56"
+            className="h-7 max-w-xl"
             value={name}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => {
               if (name.trim() && name !== testCase.name) onRename(name.trim());
             }}
           />
-          <span className="text-muted-foreground text-2xs">
+          <span className="text-muted-foreground text-2xs flex items-center gap-2">
+            {testCase.source === "index" && (
+              <Badge variant="outline" className="text-3xs">
+                from code
+              </Badge>
+            )}
             {testCase.description}
           </span>
         </div>
