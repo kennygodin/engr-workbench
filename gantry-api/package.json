@@ -8,7 +8,8 @@
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "bun --watch src/main.ts",
-    "dev:worker": "bun --watch src/worker.ts",
+    "dev:worker": "bun src/worker.ts",
+    "dev:worker:watch": "bun --watch src/worker.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",

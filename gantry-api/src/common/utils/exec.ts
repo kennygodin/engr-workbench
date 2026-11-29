@@ -49,6 +49,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 export type ExecOptions = {
   cwd?: string;
   timeoutMs?: number;
+  /** Written to the child's stdin, then closed. Use for long prompts instead of argv. */
+  stdin?: string;
   /** Defaults to the signal of the surrounding abortContext, if any. */
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
@@ -71,11 +73,16 @@ export function exec(
         ...(options.cwd ? { PWD: options.cwd } : {}),
         ...options.env,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       // Its own process group, so a timeout or cancel can kill the children too.
       detached: true,
     });
     if (child.pid) running.add(child.pid);
+    if (options.stdin !== undefined && child.stdin) {
+      // The child may exit without reading it all; that is not an error here.
+      child.stdin.on('error', () => undefined);
+      child.stdin.end(options.stdin);
+    }
     let timedOut = false;
     let aborted = false;
     const stop = () => {
@@ -105,8 +112,8 @@ export function exec(
       buffers[stream] = lines.pop() ?? '';
       for (const line of lines) options.onLine(line, stream);
     };
-    child.stdout.on('data', handle('stdout'));
-    child.stderr.on('data', handle('stderr'));
+    child.stdout?.on('data', handle('stdout'));
+    child.stderr?.on('data', handle('stderr'));
 
     const timer = options.timeoutMs
       ? setTimeout(() => {

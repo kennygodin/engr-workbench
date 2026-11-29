@@ -101,9 +101,10 @@ export class OpenCodeAdapter implements AgentAdapter {
           'json',
           '--auto',
           ...(followUp ? ['--session', followUp.sessionId] : []),
-          fullPrompt,
         ],
         {
+          // On stdin: one argv entry is capped at 128 KB on Linux, and a diff can pass that.
+          stdin: fullPrompt,
           cwd: input.cwd,
           timeoutMs: this.config.agentTimeoutMs,
           env: { OPENCODE_CONFIG_CONTENT: OPENCODE_CONFIG },

@@ -579,6 +579,8 @@ export class PipelineService {
           error: null,
         });
       }
+      // The branch is pushed; the worktree (often with a full node_modules) is no longer needed.
+      await this.discardWorktree(run);
     });
   }
 
@@ -772,6 +774,7 @@ export class PipelineService {
       await abortContext.run(abort.signal, () => work(run));
     } catch (error) {
       if (error instanceof Cancelled || abort.signal.aborted) {
+        await this.discardWorktree(run);
         await this.events.emit(runId, {
           type: 'log',
           message: 'Run cancelled',
@@ -786,6 +789,36 @@ export class PipelineService {
     } finally {
       clearInterval(watcher);
     }
+  }
+
+  /** The worker died or restarted under a running job: mark the run failed so a person can retry it. */
+  async failInterrupted(runId: string, reason: string) {
+    await this.state.setStatusIf(
+      runId,
+      [
+        'queued',
+        'planning',
+        'making',
+        'checking',
+        'verifying',
+        'opening_pr',
+        'generating',
+      ],
+      'failed',
+      { error: `Interrupted: ${reason}. Retry the run.` },
+    );
+  }
+
+  /** Best-effort cleanup; a leftover folder must never fail a run. */
+  private async discardWorktree(run: RunWithContext) {
+    if (!run.worktreePath) return;
+    await this.workspaces
+      .removeWorktree(run.repo.fullName, run.id)
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Could not remove worktree for ${run.id}: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
   }
 
   private async throwIfCancelled(runId: string) {

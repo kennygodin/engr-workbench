@@ -315,6 +315,16 @@ export class WorkspacesService {
       ]),
     );
     await rm(path, { recursive: true, force: true });
+    // The run branch lives on (on the remote, if it was pushed); the local ref is just clutter.
+    await withLock(this.repoPath(fullName), () =>
+      exec('git', [
+        '-C',
+        this.repoPath(fullName),
+        'branch',
+        '-D',
+        `gantry/${runId.slice(0, 8)}`,
+      ]),
+    );
   }
 
   /** Commits everything in the worktree. Returns false when there was nothing to commit. */
@@ -407,6 +417,26 @@ export class WorkspacesService {
     );
     // Local-only: origin is the user's folder, so the branch is now ready there.
     if (repo.localOnly) return `local:${repo.sourcePath}#${branch}`;
+    // A retry after a half-finished attempt: the PR may already exist.
+    const existing = await execOrThrow(
+      'gh',
+      [
+        'pr',
+        'list',
+        '--repo',
+        repo.fullName,
+        '--head',
+        branch,
+        '--state',
+        'open',
+        '--json',
+        'url',
+        '--jq',
+        '.[0].url // empty',
+      ],
+      { cwd: worktree, timeoutMs: GIT_TIMEOUT_MS },
+    ).catch(() => '');
+    if (existing) return existing;
     const url = await execOrThrow(
       'gh',
       [

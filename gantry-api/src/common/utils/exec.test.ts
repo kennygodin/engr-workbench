@@ -43,4 +43,10 @@ describe('exec', () => {
     expect(result).toMatchObject({ code: 0, stdout: 'hi\n' });
     expect(result.timedOut).toBe(false);
   });
+
+  test('passes a prompt larger than one argv entry on stdin', async () => {
+    const big = 'x'.repeat(300_000);
+    const result = await exec('cat', [], { stdin: big });
+    expect(result.stdout.length).toBe(big.length);
+  });
 });

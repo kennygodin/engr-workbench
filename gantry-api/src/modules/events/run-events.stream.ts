@@ -30,7 +30,11 @@ export class RunEventsStream implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit() {
     this.subscriber.on('pmessage', (_pattern, _channel, payload: string) => {
-      this.live.next(JSON.parse(payload) as RunEventView);
+      try {
+        this.live.next(JSON.parse(payload) as RunEventView);
+      } catch {
+        // A malformed message must not take the subscriber down.
+      }
     });
     await this.subscriber.psubscribe(RUN_CHANNEL_PATTERN);
   }

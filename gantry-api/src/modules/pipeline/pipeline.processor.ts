@@ -1,4 +1,4 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import {
   PIPELINE_JOBS,
@@ -13,10 +13,19 @@ const pipelineConcurrency = process.env.AGENT_DRIVER === 'claude' ? 2 : 1;
 @Processor(QUEUES.PIPELINE, {
   concurrency: pipelineConcurrency,
   lockDuration: 60_000,
+  // A stalled job (worker killed or restarted) must not be replayed on a half-used worktree.
+  maxStalledCount: 0,
 })
 export class PipelineProcessor extends WorkerHost {
   constructor(private readonly pipeline: PipelineService) {
     super();
+  }
+
+  /** BullMQ fails a stalled job; make sure its run does not stay "making" forever. */
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job<RunJob> | undefined, error: Error) {
+    if (job?.data?.runId)
+      await this.pipeline.failInterrupted(job.data.runId, error.message);
   }
 
   async process(job: Job<RunJob>) {

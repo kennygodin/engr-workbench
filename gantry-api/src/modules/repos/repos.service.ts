@@ -178,7 +178,7 @@ export class ReposService {
   async createNewProject(dto: CreateProjectDto) {
     const args = ['repo', 'create', dto.name, '--private'];
     if (dto.description) args.push('-d', dto.description);
-    const output = await execOrThrow('gh', args);
+    const output = await execOrThrow('gh', args, { timeoutMs: 60_000 });
     const branch = await this.github.ensureInitialCommit(
       dto.name,
       dto.description,

@@ -50,6 +50,18 @@ const ACTIVE_OR_WAITING: RunStatus[] = [
   'failed',
 ];
 
+/** Statuses where a worker job is running and will clean up on cancel. */
+const ACTIVE_JOB: RunStatus[] = [
+  'queued',
+  'planning',
+  'making',
+  'checking',
+  'verifying',
+  'opening_pr',
+  'generating',
+  'indexing',
+];
+
 const ACTIVE: RunStatus[] = [
   'queued',
   'indexing',
@@ -324,6 +336,12 @@ export class RunsService {
     );
     if (!cancelled) throw new ConflictException('Run already finished');
     await this.state.setStatus(id, 'cancelled');
+    // A job in flight cleans up itself once it stops; a run waiting for approval has no job.
+    if (run.worktreePath && !ACTIVE_JOB.includes(run.status)) {
+      await this.workspaces
+        .removeWorktree(run.repo.fullName, id)
+        .catch(() => undefined);
+    }
     return this.get(id);
   }
 

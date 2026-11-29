@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { execOrThrow } from '../../common/utils/exec';
 
+const GH_TIMEOUT_MS = 60_000;
+/** Every GitHub call has a deadline, so a bad connection fails the request instead of hanging it. */
+const gh = (args: string[]) =>
+  execOrThrow('gh', args, { timeoutMs: GH_TIMEOUT_MS });
+
 export type GithubRepo = {
   fullName: string;
   description: string | null;
@@ -31,13 +36,8 @@ const REPO_FIELDS =
 @Injectable()
 export class GithubService {
   async owners(): Promise<string[]> {
-    const login = await execOrThrow('gh', ['api', 'user', '--jq', '.login']);
-    const orgs = await execOrThrow('gh', [
-      'api',
-      'user/orgs',
-      '--jq',
-      '.[].login',
-    ]);
+    const login = await gh(['api', 'user', '--jq', '.login']);
+    const orgs = await gh(['api', 'user/orgs', '--jq', '.[].login']);
     return [login, ...orgs.split('\n').filter(Boolean)];
   }
 
@@ -45,7 +45,7 @@ export class GithubService {
     const args = ['repo', 'list'];
     if (owner) args.push(owner);
     args.push('--limit', '200', '--json', REPO_FIELDS);
-    const output = await execOrThrow('gh', args);
+    const output = await gh(args);
     return (JSON.parse(output) as GhRepoJson[]).map(toRepo);
   }
 
@@ -69,13 +69,7 @@ export class GithubService {
   }
 
   async viewRepo(fullName: string): Promise<GithubRepo> {
-    const output = await execOrThrow('gh', [
-      'repo',
-      'view',
-      fullName,
-      '--json',
-      REPO_FIELDS,
-    ]);
+    const output = await gh(['repo', 'view', fullName, '--json', REPO_FIELDS]);
     return toRepo(JSON.parse(output) as GhRepoJson);
   }
 
@@ -86,27 +80,17 @@ export class GithubService {
   async ensureInitialCommit(fullName: string, description?: string) {
     const branch =
       (
-        await execOrThrow('gh', [
-          'api',
-          `repos/${fullName}`,
-          '--jq',
-          '.default_branch',
-        ])
+        await gh(['api', `repos/${fullName}`, '--jq', '.default_branch'])
       ).trim() || 'main';
     try {
-      await execOrThrow('gh', [
-        'api',
-        `repos/${fullName}/contents/README.md`,
-        '--jq',
-        '.sha',
-      ]);
+      await gh(['api', `repos/${fullName}/contents/README.md`, '--jq', '.sha']);
       return branch;
     } catch {
       // No README yet — create the initial commit below.
     }
     const title = fullName.split('/').pop() ?? fullName;
     const readme = `# ${title}\n\n${description ? `${description}\n\n` : ''}Created with Gantry.\n`;
-    await execOrThrow('gh', [
+    await gh([
       'api',
       `repos/${fullName}/contents/README.md`,
       '-X',
